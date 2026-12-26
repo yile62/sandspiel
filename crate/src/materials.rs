@@ -185,7 +185,16 @@ pub fn update(cell: Cell, mut api: SandApi) {
                 },
             );
         }
-        Chiller if near == Water => api.set(dx, dy, Cell::new(Ice)),
+        Chiller if near == Water => {
+            // 彩水结冰要保留颜料，融化时才能恢复原色。
+            let water = api.get(dx, dy);
+            let ice = if water.rb >= 128 {
+                Cell { species: Ice, ..water }
+            } else {
+                Cell::new(Ice)
+            };
+            api.set(dx, dy, ice);
+        }
         Fluorite if near == Salt => api.set(dx, dy, Cell::new(Fluorite)),
         _ => (),
     }
