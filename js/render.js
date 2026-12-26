@@ -10,6 +10,7 @@ let startWebGL = ({
   canvas,
   universe,
   isSnapshot = false,
+  night = () => 0,
 }) => {
   const regl = reglBuilder({
     canvas,
@@ -64,6 +65,7 @@ let startWebGL = ({
       data,
       resolution: () => resolution,
       dpi: window.devicePixelRatio * 2,
+      night,
       isSnapshot,
     },
   });
@@ -81,6 +83,7 @@ let startWebGL = ({
       data,
       paper,
       grid: () => grid,
+      night,
       isSnapshot,
     },
   });

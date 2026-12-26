@@ -3,6 +3,7 @@ uniform sampler2D sheet;
 uniform sampler2D data;
 uniform sampler2D paper;
 uniform vec2 grid;
+uniform float night;
 uniform bool isSnapshot;
 varying vec2 uv;
 
@@ -56,6 +57,8 @@ void main() {
   }
   c = mix(c, ivory, clamp(0.08 + dry - 0.29 * rim, 0.0, 0.7));
   c *= 1.0 + min(0.0, dry) - rim * 0.19;
+  // 入夜时让山石与水面随天光变冷，保留火和熔岩的亮色。
+  if (id != 6 && id != 8) c *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
   float a = clamp(density, 0.0, 1.0);
   gl_FragColor = isSnapshot ? vec4(mix(ivory, c, a), 1.0) : vec4(c * a, a);
 }

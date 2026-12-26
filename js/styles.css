@@ -106,7 +106,7 @@ button:disabled {
   outline: 1px solid #c7beaa;
   outline-offset: 4px;
 }
-/* 材料和流体共用位置与尺寸，位移只计算超出画框的部分。 */
+/* 材料、天气和流体共用位置与尺寸，位移只计算超出画框的部分。 */
 .stage canvas {
   position: absolute;
   width: var(--map-width);
@@ -133,7 +133,8 @@ button:disabled {
   z-index: 2;
   touch-action: none;
 }
-#fluid-canvas {
+#fluid-canvas,
+#atmosphere {
   z-index: 1;
   pointer-events: none;
 }
@@ -236,6 +237,7 @@ nav :is(button, a),
   font-weight: 600;
 }
 #scene,
+#weather[aria-pressed="true"],
 #pause[aria-pressed="true"],
 #pan[aria-pressed="true"] {
   color: var(--red);
@@ -418,6 +420,75 @@ h2 {
 .slot button:last-child:enabled,
 .save-local {
   color: var(--red);
+}
+
+/* 天气沿用地图面板的文字按钮，主工具栏仍然只占一行。 */
+#weather-panel :is(.conditions, .events, .weather-row) {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  margin-top: 10px;
+}
+#weather-panel .conditions {
+  margin: 16px 0;
+}
+#weather-panel button {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font: 600 15px var(--song);
+  padding: 0;
+  letter-spacing: 0;
+}
+#weather-cycle {
+  grid-column: span 2;
+}
+#weather-panel [aria-pressed="true"],
+#weather-apply {
+  color: var(--paper);
+  border-color: var(--ink);
+  background: var(--ink);
+}
+#weather-panel .weather-row {
+  grid-template-columns: 40px repeat(4, minmax(0, 1fr));
+}
+#weather-panel .weather-row button {
+  border-color: transparent;
+}
+#weather-panel label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 6px 0 16px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14px;
+}
+#weather-auto {
+  accent-color: var(--ink);
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+}
+#weather-panel small {
+  margin-left: auto;
+  color: var(--soft);
+}
+#weather-panel .events {
+  grid-template-columns: repeat(3, 1fr);
+}
+#weather-panel .events [aria-pressed="true"] {
+  background: var(--red);
+  border-color: var(--red);
+}
+#weather-panel p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--soft);
+  min-height: 3.1em;
+}
+#weather-apply {
+  width: 100%;
+  min-height: 42px;
 }
 
 /* 竖屏保留常用操作，放大时优先利用按钮精简后空出的高度。 */

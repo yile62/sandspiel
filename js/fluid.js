@@ -546,7 +546,7 @@ function startFluid({ universe }) {
 
   let sync = undefined;
 
-  function update() {
+  function update(weather) {
     winds = new Uint8Array(memory.buffer, universe.winds(), width * height * 4);
 
     burnsData = new Uint8Array(
@@ -655,6 +655,11 @@ function startFluid({ universe }) {
     // Splat
     // velocityRead -> velocityWrite
     // densityRead -> velocityWrite
+    // 沿不同高度送入阵风，使用与手绘风相同的流场，但不受当前笔触大小影响。
+    if (weather?.wind && weather.tick % 4 === 0) {
+      const y = (0.18 + (0.62 * ((weather.tick / 4) % 7)) / 6) * height;
+      splat(width * 0.1, y, weather.wind * 95, 0, [0, 0, 0], 0.018);
+    }
     for (let i = 0; i < pointers.length; i++) {
       const pointer = pointers[i];
       if (pointer.moved && window.UI.state.selectedElement < 0) {
@@ -859,7 +864,7 @@ function startFluid({ universe }) {
     display();
   }
 
-  function splat(x, y, dx, dy, color) {
+  function splat(x, y, dx, dy, color, radius) {
     splatProgram.bind();
 
     var texUnit = 0;
@@ -880,7 +885,7 @@ function startFluid({ universe }) {
     gl.uniform3f(splatProgram.uniforms.color, dy, dx, 1.0);
     gl.uniform1f(
       splatProgram.uniforms.radius,
-      (window.UI.state.size + 1) / 600
+      radius ?? (window.UI.state.size + 1) / 600
     );
     blit(velocity.write[1]);
     velocity.swap();

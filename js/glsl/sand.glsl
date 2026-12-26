@@ -1,6 +1,7 @@
 precision highp float;
 uniform float t;
 uniform float dpi;
+uniform float night;
 uniform vec2 resolution;
 uniform bool isSnapshot;
 uniform sampler2D backBuffer;
@@ -134,5 +135,6 @@ void main() {
     lightness *= (0.975 + snoise2(floor(uv * resolution / dpi)) * 0.025);
   }
   color = hsv2rgb(vec3(hue, saturation, lightness));
+  if (type != 6 && type != 8) color *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
   gl_FragColor = vec4(color, a);
 }

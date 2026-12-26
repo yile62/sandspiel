@@ -15,6 +15,8 @@ import {
   scheduleSave,
   saveProgress,
   changeWorld,
+  weather,
+  setWeather,
   remember,
   undo,
 } from "../index.js";
@@ -30,6 +32,7 @@ import { paintExample } from "../boot";
 import { materials } from "./materials";
 import Viewport from "./viewport";
 import WorldPanel from "./worldPanel";
+import WeatherPanel from "./weatherPanel";
 
 window.species = Species;
 let sizeMap = [1, 3, 7, 19, 39];
@@ -44,6 +47,7 @@ class Index extends React.Component {
       submitting: false,
       mapWidth: 300,
       viewId: 0,
+      weatherOn: false,
       switching: false,
       panel: null,
       pixel: false,
@@ -296,7 +300,7 @@ class Index extends React.Component {
     )
       return;
 
-    // 复制历史记录可能扩展模拟内存，保留原画后再获取写入位置。
+    // 复制历史记录可能扩展模拟内存，保留原画和天气后再获取写入位置。
     remember();
     reset();
     window.stopboot = true;
@@ -518,6 +522,15 @@ class Index extends React.Component {
             )}
             {local && (
               <button
+                id="weather"
+                aria-pressed={this.state.weatherOn}
+                onClick={() => this.showPanel("weather")}
+              >
+                天气
+              </button>
+            )}
+            {local && (
+              <button
                 id="worlds"
                 title="地图与存档"
                 onClick={() => this.showPanel("worlds")}
@@ -618,7 +631,17 @@ class Index extends React.Component {
               >
                 ×
               </button>
-              {panel === "worlds" ? (
+              {panel === "weather" ? (
+                <WeatherPanel
+                  weather={weather}
+                  apply={(settings) => {
+                    remember();
+                    setWeather(settings);
+                    this.hidePanel();
+                    scheduleSave();
+                  }}
+                />
+              ) : panel === "worlds" ? (
                 <WorldPanel
                   width={mapWidth}
                   busy={switching}
@@ -720,6 +743,8 @@ class Index extends React.Component {
         image.width,
         image.height
       );
+      // 与屏幕图层顺序一致，缩放后也导出整幅天空。
+      context.drawImage(document.getElementById("atmosphere"), 0, 0);
       context.drawImage(sand, 0, 0);
       preview = image.toDataURL();
     }

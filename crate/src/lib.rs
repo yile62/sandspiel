@@ -65,6 +65,7 @@ pub struct Universe {
     winds: Vec<Wind>,
     burns: Vec<Wind>,
     generation: u8,
+    thawing: bool,
     rng: SplitMix64,
 }
 
@@ -328,6 +329,7 @@ impl Universe {
             burns,
             winds,
             generation: 0,
+            thawing: false,
             rng,
         }
     }
@@ -339,6 +341,11 @@ impl Universe {
 
     pub fn set_generation(&mut self, generation: u8) {
         self.generation = generation;
+    }
+
+    // 暖季的融水不会立即冻回去。天气关闭时沿用原本的寒冰反应。
+    pub fn set_thawing(&mut self, thawing: bool) {
+        self.thawing = thawing;
     }
 }
 

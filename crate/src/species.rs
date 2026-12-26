@@ -785,7 +785,7 @@ pub fn update_ice(cell: Cell, mut api: SandApi) {
                 clock: 0,
             },
         );
-    } else if nbr_species == Species::Water && i < 7 {
+    } else if nbr_species == Species::Water && i < 7 && !api.universe.thawing {
         api.set(
             dx,
             dy,

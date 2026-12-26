@@ -27,6 +27,8 @@ import {} from "./app";
 import { startFluid } from "./fluid";
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
 import { lastWorld, writeWorld, keepDraft } from "./worlds";
+import { createWeather, isThawing, stepWeather } from "./weather";
+import { drawAtmosphere } from "./atmosphere";
 
 
 const isBench = window.location.pathname === "/bench";
@@ -81,12 +83,31 @@ let drawSand;
 let saveTimer;
 const canvas = document.getElementById("sand-canvas");
 const background = document.getElementById("background");
+const atmosphere = document.getElementById("atmosphere");
+const pastSkies = [];
+let night = 0;
+let nextWeather = 0;
+export let weather = createWeather();
 
-const renderLoop = () => {
+const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
     fps.render(); // new
+    // 天气层独立以 30 帧更新，切回前台不补算离开期间的雨量。
+    const advance = weather.mode !== "off" && now >= nextWeather;
+    if (advance) {
+      nextWeather = Math.max(now, nextWeather + 1000 / 30);
+      const cells = new Uint8Array(
+        wasm.memory.buffer,
+        universe.cells(),
+        width * height * 4
+      );
+      stepWeather(weather, cells, width, height, universe.generation());
+      night = drawAtmosphere(atmosphere, weather, width, height);
+    }
+    // 让原有冰块和天气使用同一套冻结条件。
+    universe.set_thawing(isThawing(weather));
     universe.tick();
-    fluid.update();
+    fluid.update(advance ? weather : null);
   }
   drawSand();
 
@@ -121,6 +142,8 @@ function reset(clearCells = true) {
 
   if (clearCells) {
     universe.reset();
+    // 清空后停止降水与自然事件，避免立刻重新填入材料。
+    setWeather();
   }
 }
 
@@ -192,6 +215,10 @@ export function changeWorld(nextWidth, record) {
   // 两种地图保持相同的输出高度，横向多出的格子可单独落笔。
   canvas.height = 900;
   canvas.width = width === 600 ? 1200 : 900;
+  atmosphere.width = canvas.width;
+  atmosphere.height = canvas.height;
+  pastSkies.length = 0;
+  setWeather(record?.weather);
   background.style.setProperty("--aspect", width / height);
   if (previous) {
     fluid.setUniverse(universe);
@@ -199,7 +226,7 @@ export function changeWorld(nextWidth, record) {
     previous.free();
   } else {
     fluid = startFluid({ universe });
-    drawSand = startWebGL({ canvas, universe });
+    drawSand = startWebGL({ canvas, universe, night: () => night });
   }
 
   const winds = new Uint8Array(
@@ -267,20 +294,36 @@ export function saveProgress(slot, expectedTime) {
       size: state.size,
       selectedElement: state.selectedElement,
       smoke: slot ? fluid.saveSmoke() : null,
+      weather: savedWeather(),
     },
     slot,
     expectedTime
   );
 }
 
+// 切图、读档和暂停中更改天气时也要同步更新预览。
+export function setWeather(settings) {
+  weather = createWeather(settings, width, height);
+  nextWeather = performance.now() + 1000 / 30;
+  night = drawAtmosphere(atmosphere, weather, width, height);
+  window.UI.setState({ weatherOn: weather.mode !== "off" });
+}
+
+// 与引擎的 50 步撤销记录同步，撤销暴雨时也恢复云中的水和未落地的雨滴。
 export function remember(clear = false) {
-  if (clear) universe.flush_undos();
+  if (clear) {
+    universe.flush_undos();
+    pastSkies.length = 0;
+  }
   universe.push_undo();
+  pastSkies.push(savedWeather());
+  if (pastSkies.length > 50) pastSkies.shift();
 }
 
 export function undo() {
   reset(false);
   universe.pop_undo();
+  if (pastSkies.length) setWeather(pastSkies.pop());
   scheduleSave();
 }
 
@@ -299,4 +342,16 @@ function canEditCanvas(event) {
     !submissionMenuOpen &&
     (window.inkOffline || location.pathname === "/")
   );
+}
+
+// 关闭天气只暂停水循环，存档和撤销仍要保留空中的水。
+function savedWeather() {
+  if (
+    weather.mode === "off" &&
+    !weather.moisture &&
+    !weather.vapor.length &&
+    !weather.drops.length
+  )
+    return null;
+  return createWeather(weather, width, height);
 }
