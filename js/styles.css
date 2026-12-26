@@ -1078,3 +1078,50 @@ h2 {
     margin-right: 68px;
   }
 }
+
+/* 扩展页按同样的高度排下全部材料，末行两格加宽。 */
+.palette.extended .mat:nth-last-child(-n + 2) {
+  grid-column: span 2;
+}
+.heading:has(.tool-tabs) {
+  gap: 12px;
+}
+.heading:has(.tool-tabs) > button span {
+  display: none;
+}
+.tool-tabs {
+  flex: 1;
+  justify-content: space-between;
+  gap: 4px;
+}
+.tool-tabs button {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+@media (orientation: portrait), (max-height: 690px) {
+  .palette.extended {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .palette.extended .mat {
+    font-size: 13px;
+    letter-spacing: 0;
+  }
+}
+@media (orientation: portrait) and (max-height: 760px) {
+  #background:has(.tool-tabs) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tool-tabs button {
+    font-size: 13px;
+  }
+  .tool-tabs {
+    gap: 2px;
+  }
+}
+@media (orientation: portrait) and (max-height: 590px) {
+  /* 320 × 568 仍显示完整图鉴按钮和两行用途，保持 300 像素画幅。 */
+  .bar, .viewport { margin-top: 4px; }
+  .brush { padding-block: 1px; }
+  .palette .mat { min-height: 28px; }
+  .hint p { font-size: 12px; line-height: 1.3; }
+}

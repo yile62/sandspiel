@@ -1,5 +1,6 @@
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
 import { paints } from "./paints";
+import { Species } from "../crate/pkg/sandtable";
 
 // 离线文件按路径隔离，同一设备上的不同副本不会互相覆盖。
 let database;
@@ -132,7 +133,7 @@ export async function readWorld(key, draft) {
   )
     throw new Error("存档数据不完整，无法恢复。");
   for (let i = 0; i < length; i += 4) {
-    if (cells[i] > 19 || cells[i] === 10)
+    if (unknownMaterial(cells, i, Species.Fluorite))
       throw new Error("存档含有未知材料，无法恢复。");
   }
   // 工具设置无效时回到清水和中号笔触，保留有效的作品。
@@ -140,7 +141,7 @@ export async function readWorld(key, draft) {
   if (
     !Number.isInteger(id) ||
     id < -1 ||
-    (id > 19 && !paints[id - 100]) ||
+    (id > Species.Fluorite && !paints[id - 100]) ||
     id === 10
   )
     record.selectedElement = 3;
@@ -189,4 +190,14 @@ export function keepDraft() {
   } catch {
     // 浏览器限制历史记录大小时，仍由正常的自动存档负责恢复。
   }
+}
+
+// 复制器和火箭还会在第三个字节保存材料编号。100 表示火箭尚未选定目标。
+export function unknownMaterial(cells, i, max) {
+  const id = cells[i];
+  if (id > max || id === 10) return true;
+  if (id !== Species.Cloner && id !== Species.Rocket) return false;
+  const source = cells[i + 2];
+  if (id === Species.Rocket && source === 100) return false;
+  return source > max || source === 10;
 }

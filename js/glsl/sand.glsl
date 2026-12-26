@@ -6,6 +6,7 @@ uniform vec2 resolution;
 uniform bool isSnapshot;
 uniform sampler2D backBuffer;
 uniform sampler2D data;
+uniform sampler2D palette;
 
 varying vec2 uv;
 
@@ -137,6 +138,11 @@ void main() {
   }
   color = hsv2rgb(vec3(hue, saturation, lightness));
   if (type == 3) color = watercolor(data, color);
-  if (type != 6 && type != 8) color *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
+  if (type >= 20) {
+    color = texture2D(palette, vec2((float(type) + 0.5) / 64.0, 0.5)).rgb;
+    color *= 0.88 + data.g * 0.24;
+    if (type == 41) color += night * vec3(0.23, 0.28, 0.09);
+  }
+  if (type != 6 && type != 8 && type != 39 && type != 41) color *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
   gl_FragColor = vec4(color, a);
 }

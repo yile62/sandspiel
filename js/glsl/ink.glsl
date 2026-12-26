@@ -78,6 +78,9 @@ void main() {
   c *= 1.0 + min(0.0, dry) - rim * 0.19;
   // 入夜时让山石与水面随天光变冷，保留火和熔岩的亮色。
   if (id != 6 && id != 8) c *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
+  // 萤石入夜转亮，火种保留暖色。
+  if (id == 41) c = mix(c, vec3(0.74, 1.0, 0.56) + grain, night * 0.86);
+  if (id == 39) c += night * vec3(0.38, 0.13, 0.0);
   float a = clamp(density, 0.0, 1.0);
   gl_FragColor = isSnapshot ? vec4(mix(ivory, c, a), 1.0) : vec4(c * a, a);
 }

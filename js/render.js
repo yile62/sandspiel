@@ -1,5 +1,6 @@
 const reglBuilder = require("regl");
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
+import { extraMaterials } from "./components/extraMaterials";
 
 const vertex = require("./glsl/sandVertex.glsl");
 const pixels = require("./glsl/sand.glsl");
@@ -20,6 +21,13 @@ let startWebGL = ({
   const resolution = [canvas.width, canvas.height];
   // Rust 按列存放材料，每行纹理对应地图的一列，着色时再转回屏幕方向。
   const data = regl.texture({ width: grid[1], height: grid[0] });
+  // 两种画风与图鉴共用扩展色表，按单元格里的材料编号取色。
+  const shades = new Uint8Array(64 * 4);
+  for (const { id, color } of extraMaterials) {
+    const rgb = parseInt(color.slice(1), 16);
+    shades.set([rgb >> 16, rgb >> 8, rgb, 255], id * 4);
+  }
+  const palette = regl.texture({ width: 64, height: 1, data: shades });
   const sheet = regl.framebuffer({
     color: regl.texture({
       width: grid[0],
@@ -63,6 +71,7 @@ let startWebGL = ({
     uniforms: {
       t: () => frame,
       data,
+      palette,
       resolution: () => resolution,
       dpi: window.devicePixelRatio * 2,
       night,
@@ -73,7 +82,7 @@ let startWebGL = ({
     ...triangle,
     frag: pigment,
     framebuffer: sheet,
-    uniforms: { data, paper, t: () => frame },
+    uniforms: { data, paper, palette, t: () => frame },
   });
   const drawInk = regl({
     ...triangle,

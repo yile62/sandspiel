@@ -19,9 +19,9 @@ export const removeTool = {
 };
 
 const roots = {
-  pine: [Species.Stone, Species.Sand],
-  bamboo: [Species.Sand],
-  peach: [Species.Sand],
+  pine: [Species.Stone, Species.Sand, Species.Soil, Species.Clay],
+  bamboo: [Species.Sand, Species.Soil, Species.Clay],
+  peach: [Species.Sand, Species.Soil, Species.Clay],
   lotus: [Species.Water],
 };
 const pondSurface = [Species.Water, Species.Ice];

@@ -5,6 +5,7 @@ extern crate rand_xoshiro;
 extern crate wasm_bindgen;
 extern crate web_sys;
 
+mod materials;
 mod species;
 mod utils;
 
@@ -379,6 +380,13 @@ impl Universe {
             Species::Empty => 500,
             Species::Wall => 500,
             Species::Cloner => 500,
+            // 固定构件与泉眼留在原位，轻质材料更容易随风移动。
+            Species::Clay | Species::Brick | Species::Glass | Species::Spring
+            | Species::Drain | Species::Sponge | Species::Chiller | Species::Fluorite => 500,
+            Species::Moss | Species::Vine => 60,
+            Species::Soil | Species::Salt | Species::Charcoal => 30,
+            Species::Snow | Species::Leaf | Species::Ash => 12,
+            Species::Pollen | Species::Steam | Species::Mist => 5,
 
             Species::Stone => 70,
             Species::Wood => 70,

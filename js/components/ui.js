@@ -30,8 +30,9 @@ import { fetchVotedIds } from "../votes.js";
 import Menu from "./menu";
 import Info from "./info";
 import { paintExample } from "../boot";
-import { lastWorld } from "../worlds";
+import { lastWorld, unknownMaterial } from "../worlds";
 import { materials } from "./materials";
+import { extraMaterials } from "./extraMaterials";
 import { lifeTools, removeTool } from "../ecology";
 import { paints } from "../paints";
 import Viewport from "./viewport";
@@ -144,13 +145,22 @@ class Index extends React.Component {
     this.setState({ submissionMenuOpen: false });
   }
   upload() {
-    let dataURL = snapshot(universe);
     const cells = new Uint8Array(
       memory.buffer,
       universe.cells(),
       width * height * 4
     );
 
+    // 旧画廊不能识别扩展材料，也不应静默删掉这些材料再发布。
+    for (let i = 0; i < cells.length; i += 4) {
+      if (unknownMaterial(cells, i, 19)) {
+        window.alert(
+          "画廊暂不支持扩展材料。请点「保存」导出图片或存入本地地图。"
+        );
+        return;
+      }
+    }
+    let dataURL = snapshot(universe);
     // Create canvas
     let canvas = document.createElement("canvas"),
       context = canvas.getContext("2d"),
@@ -448,8 +458,21 @@ class Index extends React.Component {
     const { pixel, panel, mapWidth, switching } = this.state;
     const { lifeTool, lifeNotice } = this.state;
     const coloring = !lifeTool && selectedElement >= 100;
-    const tools = lifeTool ? lifeTools : coloring ? paints : materials;
-    const category = lifeTool ? "生态" : coloring ? "墨彩" : "元素";
+    const extended = !lifeTool && !coloring && selectedElement > 19;
+    const tools = lifeTool
+      ? lifeTools
+      : coloring
+      ? paints
+      : extended
+      ? extraMaterials
+      : materials;
+    const category = lifeTool
+      ? "生态"
+      : coloring
+      ? "墨彩"
+      : extended
+      ? "扩展"
+      : "元素";
     const current =
       lifeTool === "remove"
         ? removeTool
@@ -560,6 +583,15 @@ class Index extends React.Component {
                   元素
                 </button>
                 <button
+                  id="more-materials"
+                  aria-pressed={extended}
+                  onClick={() =>
+                    !extended && this.selectTool(extraMaterials[0])
+                  }
+                >
+                  扩展
+                </button>
+                <button
                   id="paints"
                   aria-pressed={coloring}
                   onClick={() => !coloring && this.selectTool(paints[0])}
@@ -598,6 +630,8 @@ class Index extends React.Component {
                 ? "palette ecology"
                 : coloring
                 ? "palette paints"
+                : extended
+                ? "palette extended"
                 : "palette"
             }
           >
@@ -609,6 +643,8 @@ class Index extends React.Component {
                     ? "life-" + item.id
                     : coloring
                     ? "paint-" + item.id
+                    : extended
+                    ? "material-" + item.id
                     : undefined
                 }
                 key={item.id}

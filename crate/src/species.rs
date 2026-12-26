@@ -34,6 +34,29 @@ pub enum Species {
     Dust = 14,
     Oil = 16,
     Rocket = 17,
+    // 原有存档和画廊沿用旧编号，新材料从 20 顺延。
+    Soil = 20,
+    Clay = 21,
+    Brick = 22,
+    Glass = 23,
+    Snow = 24,
+    Steam = 25,
+    Mist = 26,
+    Salt = 27,
+    Brine = 28,
+    Charcoal = 29,
+    Ash = 30,
+    Leaf = 31,
+    Pollen = 32,
+    Moss = 33,
+    Vine = 34,
+    Driftwood = 35,
+    Spring = 36,
+    Drain = 37,
+    Sponge = 38,
+    Ember = 39,
+    Chiller = 40,
+    Fluorite = 41,
 }
 
 impl Species {
@@ -61,6 +84,7 @@ impl Species {
             Species::Oil => update_oil(cell, api),
             Species::Fungus => update_fungus(cell, api),
             Species::Seed => update_seed(cell, api),
+            _ => ::materials::update(cell, api),
             // Species::X => update_x(cell, api),
         }
     }
@@ -943,6 +967,8 @@ pub fn update_seed(cell: Cell, mut api: SandApi) {
         let dxf = api.rand_dir(); //falling dx
         let nbr_species_below = api.get(dxf, 1).species;
         if nbr_species_below == Species::Sand
+            || nbr_species_below == Species::Soil
+            || nbr_species_below == Species::Clay
             || nbr_species_below == Species::Plant
             || nbr_species_below == Species::Fungus
         {
