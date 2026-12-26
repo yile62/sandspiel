@@ -133,6 +133,7 @@ button:disabled {
   z-index: 2;
   touch-action: none;
 }
+#building-canvas,
 #plant-canvas,
 #life-canvas {
   z-index: 2;
@@ -309,6 +310,8 @@ h2 {
   text-underline-offset: 6px;
 }
 #life-example,
+#building-example,
+#building-remove[aria-pressed="true"],
 #life-remove[aria-pressed="true"] {
   color: var(--red);
   font-weight: 600;

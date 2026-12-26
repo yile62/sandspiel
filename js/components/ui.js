@@ -35,12 +35,48 @@ import { materials } from "./materials";
 import { extraMaterials } from "./extraMaterials";
 import { lifeTools, removeTool } from "../ecology";
 import { paints } from "../paints";
+import { buildingTools, demolishTool } from "../architecture";
 import Viewport from "./viewport";
 import WorldPanel from "./worldPanel";
 import WeatherPanel from "./weatherPanel";
 
 window.species = Species;
 let sizeMap = [1, 3, 7, 19, 39];
+
+// 共用同一块工具区，标签切换不会改变画布大小。
+const groups = [
+  { id: "elements", name: "元素", tools: materials, prefix: "", style: "" },
+  {
+    id: "more-materials",
+    name: "扩展",
+    tools: extraMaterials,
+    prefix: "material-",
+    style: "extended",
+  },
+  {
+    id: "paints",
+    name: "墨彩",
+    tools: paints,
+    prefix: "paint-",
+    style: "paints",
+  },
+  {
+    id: "ecology",
+    name: "生态",
+    tools: lifeTools,
+    prefix: "life-",
+    style: "ecology",
+    remove: removeTool,
+  },
+  {
+    id: "buildings",
+    name: "建筑",
+    tools: buildingTools,
+    prefix: "building-",
+    style: "ecology",
+    remove: demolishTool,
+  },
+];
 
 class Index extends React.Component {
   constructor(props) {
@@ -457,26 +493,13 @@ class Index extends React.Component {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { pixel, panel, mapWidth, switching } = this.state;
     const { lifeTool, lifeNotice } = this.state;
-    const coloring = !lifeTool && selectedElement >= 100;
-    const extended = !lifeTool && !coloring && selectedElement > 19;
-    const tools = lifeTool
-      ? lifeTools
-      : coloring
-      ? paints
-      : extended
-      ? extraMaterials
-      : materials;
-    const category = lifeTool
-      ? "生态"
-      : coloring
-      ? "墨彩"
-      : extended
-      ? "扩展"
-      : "元素";
-    const current =
-      lifeTool === "remove"
-        ? removeTool
-        : tools.find((item) => item.id === (lifeTool || selectedElement));
+    const selection = lifeTool || selectedElement;
+    const group = groups.find(
+      (g) =>
+        g.remove?.id === selection || g.tools.some((t) => t.id === selection)
+    );
+    const { tools, name: category, prefix, remove } = group;
+    const current = tools.find((t) => t.id === selection) || remove;
     const community =
       !window.inkOffline &&
       mapWidth === 300 &&
@@ -570,43 +593,27 @@ class Index extends React.Component {
           <div className="heading">
             {local ? (
               <div className="tool-tabs">
-                <button
-                  id="elements"
-                  aria-pressed={tools === materials}
-                  onClick={() =>
-                    this.selectTool({
-                      id:
-                        selectedElement > 19 ? Species.Water : selectedElement,
-                    })
-                  }
-                >
-                  元素
-                </button>
-                <button
-                  id="more-materials"
-                  aria-pressed={extended}
-                  onClick={() =>
-                    !extended && this.selectTool(extraMaterials[0])
-                  }
-                >
-                  扩展
-                </button>
-                <button
-                  id="paints"
-                  aria-pressed={coloring}
-                  onClick={() => !coloring && this.selectTool(paints[0])}
-                >
-                  墨彩
-                </button>
-                <button
-                  id="ecology"
-                  aria-pressed={!!lifeTool}
-                  onClick={() => {
-                    if (!lifeTool) this.selectTool(lifeTools[0]);
-                  }}
-                >
-                  生态
-                </button>
+                {groups.map((tab) => (
+                  <button
+                    key={tab.id}
+                    id={tab.id}
+                    aria-pressed={group === tab}
+                    onClick={() => {
+                      if (tab === group) return;
+                      const previous = tab.tools.find(
+                        (t) => t.id === selectedElement
+                      );
+                      this.selectTool(
+                        previous ||
+                          (tab.tools === materials
+                            ? { id: Species.Water }
+                            : tab.tools[0])
+                      );
+                    }}
+                  >
+                    {tab.name}
+                  </button>
+                ))}
               </div>
             ) : (
               <h2>元素</h2>
@@ -624,29 +631,11 @@ class Index extends React.Component {
               <span>{category}</span>图鉴
             </button>
           </div>
-          <div
-            className={
-              lifeTool
-                ? "palette ecology"
-                : coloring
-                ? "palette paints"
-                : extended
-                ? "palette extended"
-                : "palette"
-            }
-          >
+          <div className={("palette " + group.style).trim()}>
             {tools.map((item) => (
               <button
                 className="mat"
-                id={
-                  lifeTool
-                    ? "life-" + item.id
-                    : coloring
-                    ? "paint-" + item.id
-                    : extended
-                    ? "material-" + item.id
-                    : undefined
-                }
+                id={prefix ? prefix + item.id : undefined}
                 key={item.id}
                 aria-pressed={item === current}
                 style={{ "--paint": item.color }}
@@ -655,11 +644,11 @@ class Index extends React.Component {
                 {item.name}
               </button>
             ))}
-            {coloring && (
+            {tools === paints && (
               <button
                 className="mat"
                 id="paint-example"
-                onClick={() => showPond(true)}
+                onClick={() => showPond("ink")}
               >
                 墨池画例
               </button>
@@ -669,16 +658,18 @@ class Index extends React.Component {
             <div className="brush ecology-actions">
               <h2>轻点画布</h2>
               <button
-                id="life-example"
+                id={prefix + "example"}
                 title="替换当前画布，可撤销"
-                onClick={() => showPond()}
+                onClick={() =>
+                  showPond(tools === buildingTools ? "village" : "spring")
+                }
               >
-                春塘画例
+                {tools === buildingTools ? "水乡画例" : "春塘画例"}
               </button>
               <button
-                id="life-remove"
-                aria-pressed={current === removeTool}
-                onClick={() => this.selectTool(removeTool)}
+                id={prefix + "remove"}
+                aria-pressed={current === remove}
+                onClick={() => this.selectTool(remove)}
               >
                 移除
               </button>
@@ -790,7 +781,7 @@ class Index extends React.Component {
           <Menu close={() => this.closeMenu()}>
             <h4>发布作品，可在标题中添加 #标签</h4>
             <p>
-              画廊仅保留元素。要保留天气和生物，请另存到本地地图或导出图片。
+              画廊仅保留元素。要保留天气、生物和建筑，请另存到本地地图或导出图片。
             </p>
             <p>请友善交流。发布仇恨或色情内容将被封禁。</p>
             <img
@@ -844,6 +835,7 @@ class Index extends React.Component {
       // 与屏幕图层顺序一致，缩放后也导出整幅天空。
       context.drawImage(document.getElementById("atmosphere"), 0, 0);
       context.drawImage(sand, 0, 0);
+      context.drawImage(document.getElementById("building-canvas"), 0, 0);
       context.drawImage(document.getElementById("plant-canvas"), 0, 0);
       context.drawImage(document.getElementById("life-canvas"), 0, 0);
       preview = image.toDataURL();
@@ -873,7 +865,7 @@ class Index extends React.Component {
     }
   }
 
-  // 生态工具不占用材料编号，切回元素时沿用原来的材料和笔触。
+  // 生态和建筑工具不占用材料编号，切回元素时沿用原来的材料和笔触。
   selectTool(item) {
     const selection =
       typeof item.id === "string"

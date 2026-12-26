@@ -18,7 +18,7 @@ if (!window.inkOffline && !window.location.host.startsWith("localhost")) {
 }
 
 import "./api";
-import { Universe } from "../crate/pkg";
+import { Species, Universe } from "../crate/pkg";
 
 import { startWebGL } from "./render";
 import { fps } from "./fps";
@@ -39,6 +39,9 @@ import {
 import { drawPlants } from "./botany";
 import { drawAnimals, stepAnimals } from "./animals";
 import { paints, paintWater } from "./paints";
+import {
+  buildingTools, demolishTool, createBuildings, editBuilding, stepBuildings, drawBuildings,
+} from "./architecture";
 
 
 const isBench = window.location.pathname === "/bench";
@@ -95,9 +98,11 @@ const canvas = document.getElementById("sand-canvas");
 const background = document.getElementById("background");
 const atmosphere = document.getElementById("atmosphere");
 const plantCanvas = document.getElementById("plant-canvas");
+const buildingCanvas = document.getElementById("building-canvas");
 const lifeCanvas = document.getElementById("life-canvas");
 const pastStates = [];
 let life = createLife();
+let buildings = [];
 let night = 0;
 let nextWeather = 0;
 export let weather = createWeather();
@@ -109,7 +114,8 @@ const renderLoop = (now = performance.now()) => {
     // 天气与生态共用时钟。两者都为空时，保留原有沙盘的开销。
     const active = weather.mode !== "off";
     const living = life.plants.length || life.animals.length;
-    const advance = (active || living) && now >= nextWeather;
+    const advance =
+      (active || living || buildings.length) && now >= nextWeather;
     if (advance) {
       nextWeather = Math.max(now, nextWeather + 1000 / 30);
       const cells = new Uint8Array(
@@ -120,6 +126,12 @@ const renderLoop = (now = performance.now()) => {
       if (active) {
         stepWeather(weather, cells, width, height, universe.generation());
         night = drawAtmosphere(atmosphere, weather, width, height);
+      }
+      // 只有水车和自动昼夜会让建筑动起来，静止的亭台不必每帧重画。
+      if (buildings.length) {
+        const turning = buildings.some((b) => b.kind === "wheel");
+        if (turning) stepBuildings(buildings, cells, width, height);
+        if (turning || weather.auto) drawVillage();
       }
       if (living) {
         life.tick++;
@@ -173,6 +185,7 @@ function reset(clearCells = true) {
   if (clearCells) {
     universe.reset();
     life = createLife();
+    buildings = [];
     // 清空后停止降水与自然事件，避免立刻重新填入材料。
     setWeather();
   }
@@ -248,12 +261,13 @@ export function changeWorld(nextWidth, record) {
   canvas.width = width === 600 ? 1200 : 900;
   atmosphere.width = canvas.width;
   atmosphere.height = canvas.height;
-  for (const layer of [plantCanvas, lifeCanvas]) {
+  for (const layer of [buildingCanvas, plantCanvas, lifeCanvas]) {
     layer.width = canvas.width;
     layer.height = canvas.height;
   }
   pastStates.length = 0;
   life = createLife(record?.life, width, height);
+  buildings = createBuildings(record?.buildings, width, height);
   setWeather(record?.weather);
   background.style.setProperty("--aspect", width / height);
   if (previous) {
@@ -294,8 +308,9 @@ export function changeWorld(nextWidth, record) {
     size: record?.size ?? size,
     selectedElement: record?.selectedElement ?? selectedElement,
     lifeTool:
-      [...lifeTools, removeTool].find((item) => item.id === record?.lifeTool)
-        ?.id || null,
+      [...lifeTools, removeTool, ...buildingTools, demolishTool].find(
+        (item) => item.id === record?.lifeTool
+      )?.id || null,
     panel: null,
     currentSubmission: null,
     preview: null,
@@ -340,6 +355,7 @@ export function saveProgress(slot, expectedTime) {
           ? createLife(life, width, height)
           : null,
       lifeTool: state.lifeTool,
+      buildings: createBuildings(buildings, width, height),
     },
     slot,
     expectedTime
@@ -351,6 +367,7 @@ export function setWeather(settings) {
   weather = createWeather(settings, width, height);
   nextWeather = performance.now() + 1000 / 30;
   night = drawAtmosphere(atmosphere, weather, width, height);
+  drawVillage();
   drawLife();
   window.UI.setState({ weatherOn: weather.mode !== "off", lifeNotice: "" });
 }
@@ -365,6 +382,7 @@ export function remember(clear = false) {
   pastStates.push({
     weather: savedWeather(),
     life: createLife(life, width, height),
+    buildings: createBuildings(buildings, width, height),
   });
   if (pastStates.length > 50) pastStates.shift();
 }
@@ -375,6 +393,7 @@ export function undo() {
   if (pastStates.length) {
     const previous = pastStates.pop();
     life = previous.life;
+    buildings = previous.buildings;
     setWeather(previous.weather);
     if (previous.restorePause) window.UI.pause();
   }
@@ -429,30 +448,51 @@ function drawLife(plants = true, animals = true) {
 
 export function placeLife(x, y) {
   const kind = window.UI.state.lifeTool;
-  const draft = createLife(life, width, height);
+  const building =
+    kind === "demolish" || buildingTools.some((item) => item.id === kind);
+  const draft = building
+    ? createBuildings(buildings, width, height)
+    : createLife(life, width, height);
   const cells = new Uint8Array(
     wasm.memory.buffer,
     universe.cells(),
     width * height * 4
   );
-  const error = editLife(draft, kind, x, y, cells, width, height);
+  const error = building
+    ? editBuilding(
+        draft,
+        kind === "demolish" ? "remove" : kind,
+        x,
+        y,
+        cells,
+        width,
+        height
+      )
+    : editLife(draft, kind, x, y, cells, width, height);
   if (error) {
     window.UI.setState({
-      lifeNotice: kind === "remove" ? error : "未放置。" + error,
+      lifeNotice: building || kind === "remove" ? error : "未放置。" + error,
     });
     return;
   }
   remember();
-  life = draft;
-  drawLife();
+  if (building) {
+    buildings = draft;
+    drawVillage();
+  } else {
+    life = draft;
+    drawLife();
+  }
   window.UI.setState({
     lifeNotice:
-      window.paused && kind !== "remove" ? "已放置，点「继续」观察变化。" : "",
+      window.paused && !building && kind !== "remove"
+        ? "已放置，点「继续」观察变化。"
+        : "",
   });
   saveProgress();
 }
 
-export function showPond(tinted = false) {
+export function showPond(scene) {
   window.stopboot = true;
   remember();
   // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
@@ -464,7 +504,50 @@ export function showPond(tinted = false) {
     width * height * 4
   );
   life = paintPond(cells, width, height);
-  if (tinted) {
+  if (scene === "village") {
+    // 两岸让出屋基，桥、水车和池水仍能继续互动。
+    life.plants = life.plants.filter(
+      (p) =>
+        p.kind === "bamboo" ||
+        (width === 600 && p.kind === "lotus" && p.seed === 14)
+    );
+    for (const [kind, x, y] of [
+      ["pavilion", 72, 185],
+      ["tower", 260, 132],
+      ["bridge", 140, 192],
+      ["wheel", 206, 192],
+    ]) {
+      editBuilding(
+        buildings,
+        kind,
+        Math.round((x * width) / 300),
+        Math.round((y * height) / 300),
+        cells,
+        width,
+        height
+      );
+    }
+    // 填平屋基下的悬空处，在拱桥两端砌入浅水桥墩，保留中央航道。
+    for (const { kind, x, y } of buildings) {
+      if (kind === "wheel") continue;
+      const bridge = kind === "bridge";
+      const span = bridge ? 42 : 18;
+      for (let dx = -span; dx <= span; dx++) {
+        if (bridge && Math.abs(dx) < 31) continue;
+        for (
+          let row = y;
+          row < Math.min(height, y + (bridge ? 7 : 48));
+          row++
+        ) {
+          const i = ((x + dx) * height + row) * 4;
+          if (cells[i] !== Species.Empty && cells[i] !== Species.Water) break;
+          cells[i] = Species.Brick;
+          cells[i + 1] = 120;
+          cells[i + 2] = 0;
+        }
+      }
+    }
+  } else if (scene === "ink") {
     // 一池四色，载入后可继续添墨或洗色。
     for (const [x, y, id] of [
       [0.42, 0.7, 0],
@@ -486,4 +569,11 @@ export function showPond(tinted = false) {
   setWeather({ mode: "cycle", season: 0, time: 0.52, auto: false });
   window.UI.play();
   scheduleSave();
+}
+
+function drawVillage() {
+  const ctx = buildingCanvas.getContext("2d");
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  if (buildings.length) drawBuildings(ctx, buildings, weather);
 }
