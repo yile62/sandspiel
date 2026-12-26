@@ -3,6 +3,7 @@ uniform sampler2D data;
 uniform sampler2D paper;
 uniform float t;
 varying vec2 uv;
+#pragma glslify: watercolor = require('./watercolor.glsl')
 
 void main() {
   // 模拟数据按列存储，先在原始网格上为各材料调色。
@@ -27,6 +28,7 @@ void main() {
     float ripple = texture2D(paper, vec2(p.x * 0.09 + t * 0.012, p.y * 0.69 + wash.g) / 256.0).b;
     c = mix(vec3(0.02, 0.29, 0.38), vec3(0.55, 0.81, 0.78), value * 0.62 + ripple * 0.38);
     c += 0.29 * smoothstep(0.68, 1.0, ripple);
+    c = watercolor(cell, c);
   } else if (id == 4) {
     c = mix(vec3(0.49, 0.41, 0.57), vec3(0.87, 0.85, 0.91), value);
   } else if (id == 5) {

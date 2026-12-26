@@ -1,4 +1,5 @@
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
+import { paints } from "./paints";
 
 // 离线文件按路径隔离，同一设备上的不同副本不会互相覆盖。
 let database;
@@ -136,7 +137,12 @@ export async function readWorld(key, draft) {
   }
   // 工具设置无效时回到清水和中号笔触，保留有效的作品。
   const id = record.selectedElement;
-  if (!Number.isInteger(id) || id < -1 || id > 19 || id === 10)
+  if (
+    !Number.isInteger(id) ||
+    id < -1 ||
+    (id > 19 && !paints[id - 100]) ||
+    id === 10
+  )
     record.selectedElement = 3;
   if (![0, 1, 2, 3, 4].includes(record.size)) record.size = 2;
   // 旧存档没有版本号，首次成功保存时补上。

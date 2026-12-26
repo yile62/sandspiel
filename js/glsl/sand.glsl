@@ -14,6 +14,7 @@ varying vec2 uv;
 #pragma glslify: snoise3 = require(glsl-noise/simplex/3d)
 #pragma glslify: snoise2 = require(glsl-noise/simplex/2d)
 #pragma glslify: random = require(glsl-random)
+#pragma glslify: watercolor = require('./watercolor.glsl')
 
 // clang-format on
 
@@ -135,6 +136,7 @@ void main() {
     lightness *= (0.975 + snoise2(floor(uv * resolution / dpi)) * 0.025);
   }
   color = hsv2rgb(vec3(hue, saturation, lightness));
+  if (type == 3) color = watercolor(data, color);
   if (type != 6 && type != 8) color *= mix(vec3(1.0), vec3(0.52, 0.68, 0.85), night);
   gl_FragColor = vec4(color, a);
 }

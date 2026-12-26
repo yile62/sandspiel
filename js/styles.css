@@ -1033,3 +1033,48 @@ h2 {
   font-size: 18px;
   z-index: 9999;
 }
+
+/* 墨彩沿用文字工具，浅色底与笔色呼应。 */
+.palette.paints .mat {
+  background: color-mix(in srgb, var(--paint) 16%, transparent);
+}
+.palette.paints .mat[aria-pressed="true"] {
+  background: var(--ink);
+  box-shadow: inset 0 -4px var(--paint);
+}
+#paint-example {
+  --paint: var(--red);
+  color: var(--red);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+@media (orientation: landscape) {
+  #paint-example {
+    grid-column: span 3;
+  }
+}
+@media (orientation: portrait) and (max-height: 760px) {
+  /* 短屏将图鉴和对比放到说明旁，画布与笔触区维持原高。 */
+  .heading:has(.tool-tabs) {
+    display: contents;
+  }
+  .tool-tabs {
+    grid-area: heading;
+    justify-content: space-between;
+    margin-right: 6px;
+  }
+  .tool-tabs button {
+    min-height: 31px;
+  }
+  .heading:has(.tool-tabs) > button {
+    grid-area: hint;
+    justify-self: end;
+    align-self: start;
+  }
+  .heading:has(.tool-tabs) #scene {
+    margin-right: 34px;
+  }
+  aside:has(.tool-tabs) .hint {
+    margin-right: 68px;
+  }
+}

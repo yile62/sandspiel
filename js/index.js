@@ -38,6 +38,7 @@ import {
 } from "./ecology";
 import { drawPlants } from "./botany";
 import { drawAnimals, stepAnimals } from "./animals";
+import { paints, paintWater } from "./paints";
 
 
 const isBench = window.location.pathname === "/bench";
@@ -100,6 +101,7 @@ let life = createLife();
 let night = 0;
 let nextWeather = 0;
 export let weather = createWeather();
+let previousPixel = false;
 
 const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
@@ -132,7 +134,11 @@ const renderLoop = (now = performance.now()) => {
     universe.set_thawing(isThawing(weather));
     universe.tick();
     fluid.update(advance && active ? weather : null);
+  } else if (!isBench && previousPixel !== window.UI.state.pixel) {
+    // 暂停切换画风也要重绘烟雾，但不能推进流体模拟。
+    fluid.displayScreen();
   }
+  previousPixel = window.UI.state.pixel;
   drawSand();
 
   window.animationId = requestAnimationFrame(renderLoop);
@@ -446,7 +452,7 @@ export function placeLife(x, y) {
   saveProgress();
 }
 
-export function showPond() {
+export function showPond(tinted = false) {
   window.stopboot = true;
   remember();
   // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
@@ -458,6 +464,25 @@ export function showPond() {
     width * height * 4
   );
   life = paintPond(cells, width, height);
+  if (tinted) {
+    // 一池四色，载入后可继续添墨或洗色。
+    for (const [x, y, id] of [
+      [0.42, 0.7, 0],
+      [0.5, 0.73, 5],
+      [0.55, 0.77, 2],
+      [0.63, 0.7, 3],
+    ]) {
+      paintWater(
+        cells,
+        width,
+        height,
+        Math.round(x * width),
+        Math.round(y * height),
+        Math.round(height * 0.115),
+        paints[id]
+      );
+    }
+  }
   setWeather({ mode: "cycle", season: 0, time: 0.52, auto: false });
   window.UI.play();
   scheduleSave();

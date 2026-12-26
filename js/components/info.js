@@ -1,19 +1,23 @@
 import React from "react";
 import { materials, MaterialIcon } from "./materials";
-import { lifeTools } from "../ecology";
 
-const Info = ({ book = false, ecology = false, select }) => (
+const Info = ({
+  book = false,
+  category = "元素",
+  tools = materials,
+  select,
+}) => (
   <div className="Info">
     {book ? (
       <>
-        <h2>{ecology ? "生态图鉴" : "元素图鉴"}</h2>
-        {(ecology ? lifeTools : materials).map((item) => (
+        <h2>{category}图鉴</h2>
+        {tools.map((item) => (
           <button
-            className={ecology ? "record organism" : "record"}
+            className={tools === materials ? "record" : "record organism"}
             key={item.id}
             onClick={() => select(item)}
           >
-            {!ecology && <MaterialIcon item={item} />}
+            {tools === materials && <MaterialIcon item={item} />}
             <strong>{item.name}</strong>
             <span>{item.tip}</span>
           </button>
@@ -39,6 +43,10 @@ const Info = ({ book = false, ecology = false, select }) => (
         </p>
         <p>
           洪水、干旱和火山喷发需要手动触发。暂停时天气也会停下，点「继续」观察变化。用「撤销」恢复上一步的材料和天气。
+        </p>
+        <h3>调色入水</h3>
+        <p>
+          点「墨彩」里的「墨池画例」，试着往水里添花青和藤黄。空中落笔会滴下彩水。用「洗色」擦去颜色，水仍留在原处。
         </p>
         <h3>生命与生态</h3>
         <p>

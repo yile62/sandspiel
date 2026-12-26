@@ -33,6 +33,7 @@ import { paintExample } from "../boot";
 import { lastWorld } from "../worlds";
 import { materials } from "./materials";
 import { lifeTools, removeTool } from "../ecology";
+import { paints } from "../paints";
 import Viewport from "./viewport";
 import WorldPanel from "./worldPanel";
 import WeatherPanel from "./weatherPanel";
@@ -370,7 +371,14 @@ class Index extends React.Component {
       new Uint8Array(memory.buffer, universe.cells(), cells.length).set(cells);
       remember(true);
       this.pause();
-      this.setState({ currentSubmission: { id, data }, lifeTool: null });
+      this.setState({
+        currentSubmission: { id, data },
+        lifeTool: null,
+        selectedElement:
+          this.state.selectedElement > 19
+            ? Species.Water
+            : this.state.selectedElement,
+      });
       this.checkLiked(id);
     } catch (error) {
       if (this.props.location !== location) return;
@@ -439,7 +447,9 @@ class Index extends React.Component {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { pixel, panel, mapWidth, switching } = this.state;
     const { lifeTool, lifeNotice } = this.state;
-    const tools = lifeTool ? lifeTools : materials;
+    const coloring = !lifeTool && selectedElement >= 100;
+    const tools = lifeTool ? lifeTools : coloring ? paints : materials;
+    const category = lifeTool ? "生态" : coloring ? "墨彩" : "元素";
     const current =
       lifeTool === "remove"
         ? removeTool
@@ -539,10 +549,22 @@ class Index extends React.Component {
               <div className="tool-tabs">
                 <button
                   id="elements"
-                  aria-pressed={!lifeTool}
-                  onClick={() => this.selectTool({ id: selectedElement })}
+                  aria-pressed={tools === materials}
+                  onClick={() =>
+                    this.selectTool({
+                      id:
+                        selectedElement > 19 ? Species.Water : selectedElement,
+                    })
+                  }
                 >
                   元素
+                </button>
+                <button
+                  id="paints"
+                  aria-pressed={coloring}
+                  onClick={() => !coloring && this.selectTool(paints[0])}
+                >
+                  墨彩
                 </button>
                 <button
                   id="ecology"
@@ -567,14 +589,28 @@ class Index extends React.Component {
             </button>
 
             <button id="book" onClick={() => this.showPanel("book")}>
-              <span>{lifeTool ? "生态" : "元素"}</span>图鉴
+              <span>{category}</span>图鉴
             </button>
           </div>
-          <div className={lifeTool ? "palette ecology" : "palette"}>
+          <div
+            className={
+              lifeTool
+                ? "palette ecology"
+                : coloring
+                ? "palette paints"
+                : "palette"
+            }
+          >
             {tools.map((item) => (
               <button
                 className="mat"
-                id={lifeTool ? "life-" + item.id : undefined}
+                id={
+                  lifeTool
+                    ? "life-" + item.id
+                    : coloring
+                    ? "paint-" + item.id
+                    : undefined
+                }
                 key={item.id}
                 aria-pressed={item === current}
                 style={{ "--paint": item.color }}
@@ -583,6 +619,15 @@ class Index extends React.Component {
                 {item.name}
               </button>
             ))}
+            {coloring && (
+              <button
+                className="mat"
+                id="paint-example"
+                onClick={() => showPond(true)}
+              >
+                墨池画例
+              </button>
+            )}
           </div>
           {lifeTool ? (
             <div className="brush ecology-actions">
@@ -590,7 +635,7 @@ class Index extends React.Component {
               <button
                 id="life-example"
                 title="替换当前画布，可撤销"
-                onClick={showPond}
+                onClick={() => showPond()}
               >
                 春塘画例
               </button>
@@ -681,7 +726,8 @@ class Index extends React.Component {
               ) : (
                 <Info
                   book={panel === "book"}
-                  ecology={!!lifeTool}
+                  category={category}
+                  tools={tools}
                   select={(item) => {
                     this.selectTool(item);
                     this.hidePanel();

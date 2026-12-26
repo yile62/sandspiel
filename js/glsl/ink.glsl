@@ -40,16 +40,35 @@ void main() {
   float dry = mottling.x * 0.22 + grain;
   int id = int(texture2D(data, vec2(1.0 - q.y, q.x)).r * 255.0 + 0.1);
   // 沙粒留白、山石斜皴、树皮纵纹和叶脉分别使用不同的笔向。
-  if (id == 2) {
+  if (id == 0 && surround.b > surround.r + 0.04) {
+    // 水线外侧以邻格的湿色薄染，保留细流之间的留白。
+    float bleed = smoothstep(0.04, 0.24, surround.b - surround.r);
+    density += (1.0 - density) * bleed * (0.25 + 0.15 * mottling.g);
+  } else if (id == 2) {
     dry += (step(0.34, fiber.r) - step(0.32, fiber.g)) * 0.19;
   } else if (id == 3) {
     float streak = texture2D(paper, vec2(p.x * 0.13, p.y + mottling.b) / 256.0).g;
     dry += smoothstep(0.7, 0.94, streak) * 0.35;
+    // 逆着水面边缘提一层断续亮线，淡墨从浪尖向外散开。
+    float crest = max(0.0, core.a - wet.a);
+    dry += crest * (0.34 + streak * 0.46);
+    density -= rim * (0.15 + mottling.b * 0.09);
+  } else if (id == 13) {
+    // 大块山石先分向背，再沿弯折的石脊叠披麻皴，墨线末端留飞白。
+    vec3 face = texture2D(paper, p / 5200.0).rgb;
+    float axis = p.x - p.y * 0.45 + face.r * 9.0 + mottling.g * 1.7;
+    vec2 ridge = vec2(axis * 0.35, p.y * 0.075 + face.g) / 256.0;
+    vec3 fold = texture2D(paper, ridge).rgb;
+    float rake = texture2D(paper, vec2(axis * 1.45 + fold.g, p.y * 0.2) / 256.0).b;
+    float fissure = 1.0 - smoothstep(0.015, 0.095, abs(fold.r - 0.47));
+    dry += (face.g - 0.5) * 0.22 + (fold.r - 0.5) * 0.23;
+    dry += (rake - 0.5) * 0.26 - fissure * (0.11 + fold.b * 0.24);
+    dry += smoothstep(0.69, 0.95, rake) * (0.12 + fold.g * 0.3);
   } else if (id == 11) {
     vec2 leaf = vec2(p.x + p.y * 0.7 + 1.6 * mottling.r, p.y * 0.34);
     float tip = texture2D(paper, leaf / 256.0).b;
     dry += smoothstep(0.57, 0.95, tip) * 0.26 - 0.08;
-  } else if (id == 7 || id == 13 || id == 9) {
+  } else if (id == 7 || id == 9) {
     float slope = id == 7 ? 0.08 : 0.55;
     vec2 brush = vec2((p.x - p.y * slope) * 1.16 + mottling.r, p.y * 0.13);
     float bristle = texture2D(paper, brush / 256.0).g;

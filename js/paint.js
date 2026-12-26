@@ -8,6 +8,9 @@ import {
 } from "./index.js";
 import { sizeMap } from "./components/ui";
 import { inViewport } from "./components/viewport";
+import { Species } from "../crate/pkg/sandtable";
+import * as wasm from "../crate/pkg/sandtable_bg.wasm";
+import { paints, paintWater } from "./paints";
 const canvas = document.getElementById("sand-canvas");
 
 const eventDistance = (a, b) => {
@@ -183,13 +186,19 @@ const paint = (event) => {
   const x = Math.min(Math.floor(canvasLeft), width - 1);
   const y = Math.min(Math.floor(canvasTop), height - 1);
   if (window.UI.state.lifeTool) return placeLife(x, y);
-  if (window.UI.state.selectedElement < 0) return;
-  universe.paint(
-    x,
-    y,
-    sizeMap[window.UI.state.size],
-    window.UI.state.selectedElement
+  const { selectedElement, size } = window.UI.state;
+  if (selectedElement < 0) return;
+  const diameter = sizeMap[size];
+  const paint = paints[selectedElement - 100];
+  if (!paint) return universe.paint(x, y, diameter, selectedElement);
+  // 墨彩在空处落为有色水滴；洗色只作用于已有的水。
+  if (paint.id !== 108) universe.paint(x, y, diameter, Species.Water);
+  const cells = new Uint8Array(
+    wasm.memory.buffer,
+    universe.cells(),
+    width * height * 4
   );
+  paintWater(cells, width, height, x, y, diameter, paint);
 };
 
 function beginTouch() {

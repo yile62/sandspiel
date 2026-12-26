@@ -165,6 +165,9 @@ pub fn update_stone(cell: Cell, mut api: SandApi) {
 }
 
 pub fn update_water(cell: Cell, mut api: SandApi) {
+    // 染色的水保留原有流向位，低两位仍用于横向移动的等待时间。
+    let dyed = cell.rb >= 128;
+    let delay = if dyed { cell.rb & 3 } else { cell.rb };
     let mut dx = api.rand_dir();
     let below = api.get(0, 1);
     let dx1 = api.get(dx, 1);
@@ -175,7 +178,11 @@ pub fn update_water(cell: Cell, mut api: SandApi) {
         let mut ra = cell.ra;
         if api.once_in(20) {
             //randomize direction when falling sometimes
-            ra = 100 + api.rand_int(50) as u8;
+            ra = if dyed {
+                (ra & 254) | api.rand_int(2) as u8
+            } else {
+                100 + api.rand_int(50) as u8
+            };
         }
         api.set(0, 1, Cell { ra, ..cell });
 
@@ -195,44 +202,32 @@ pub fn update_water(cell: Cell, mut api: SandApi) {
     let dx0 = api.get(dx, 0);
     let dxd = api.get(dx * 2, 0);
 
-    if dx0.species == Species::Empty && dxd.species == Species::Empty {
-        // scoot double
-        api.set(0, 0, dxd);
-        api.set(2 * dx, 0, Cell { rb: 6, ..cell });
+    if dx0.species == Species::Empty || dx0.species == Species::Oil {
+        let double = dx0.species == Species::Empty && dxd.species == Species::Empty;
+        let stride = if double { 2 } else { 1 };
+        let rb = if dyed { cell.rb | 3 } else { 3 * stride as u8 };
+        api.set(0, 0, if double { dxd } else { dx0 });
+        api.set(stride * dx, 0, Cell { rb, ..cell });
         let (dx, dy) = api.rand_vec_8();
         let nbr = api.get(dx, dy);
-
-        // spread opinion
-        if nbr.species == Species::Water {
-            if nbr.ra % 2 != cell.ra % 2 {
-                api.set(
-                    dx,
-                    dy,
-                    Cell {
-                        ra: cell.ra,
-                        ..cell
-                    },
-                )
-            }
+        if nbr.species == Species::Water && nbr.ra % 2 != cell.ra % 2 {
+            // 邻水只接收流向，避免在同步流向时复制或抹掉墨色。
+            let next = if dyed || nbr.rb >= 128 {
+                Cell { ra: (nbr.ra & 254) | (cell.ra & 1), ..nbr }
+            } else {
+                cell
+            };
+            api.set(dx, dy, next);
         }
-    } else if dx0.species == Species::Empty || dx0.species == Species::Oil {
-        api.set(0, 0, dx0);
-        api.set(dx, 0, Cell { rb: 3, ..cell });
-        let (dx, dy) = api.rand_vec_8();
-        let nbr = api.get(dx, dy);
-        if nbr.species == Species::Water {
-            if nbr.ra % 2 != cell.ra % 2 {
-                api.set(
-                    dx,
-                    dy,
-                    Cell {
-                        ra: cell.ra,
-                        ..cell
-                    },
-                )
-            }
+    } else if dyed && api.once_in(2) {
+        // 水平或竖直地交换颜料，不穿过薄墙和对角的堤岸。
+        let step = api.rand_dir_2();
+        let (x, y) = if api.once_in(2) { (step, 0) } else { (0, step) };
+        let neighbor = api.get(x, y);
+        if neighbor.species == Species::Water {
+            mix_water(cell, neighbor, x, y, api);
         }
-    } else if cell.rb == 0 {
+    } else if delay == 0 {
         if api.get(-dx, 0).species == Species::Empty {
             // bump
             api.set(
@@ -766,7 +761,7 @@ pub fn update_ice(cell: Cell, mut api: SandApi) {
             Cell {
                 species: Species::Water,
                 ra: cell.ra,
-                rb: 0,
+                rb: if cell.rb >= 128 { cell.rb } else { 0 },
                 clock: 0,
             },
         );
@@ -786,16 +781,10 @@ pub fn update_ice(cell: Cell, mut api: SandApi) {
             },
         );
     } else if nbr_species == Species::Water && i < 7 && !api.universe.thawing {
-        api.set(
-            dx,
-            dy,
-            Cell {
-                species: Species::Ice,
-                ra: cell.ra,
-                rb: cell.rb,
-                clock: 0,
-            },
-        );
+        // 结冰仅改变物态，保留这一格水本身的颜色。
+        let water = api.get(dx, dy);
+        let source = if water.rb >= 128 || cell.rb >= 128 { water } else { cell };
+        api.set(dx, dy, Cell { species: Species::Ice, ..source });
     }
 }
 
@@ -1291,4 +1280,39 @@ pub fn update_mite(cell: Cell, mut api: SandApi) {
             }
         }
     }
+}
+
+// 每个减色通道 4 位。奇数余量随机留在一侧，浅色也能继续扩散且总量不变。
+fn mix_water(a: Cell, b: Cell, x: i32, y: i32, mut api: SandApi) {
+    let pigment = |c: Cell| {
+        if c.rb < 128 { 0 } else { (c.ra as u16 >> 1) | (((c.rb & 124) as u16) << 5) }
+    };
+    let left = pigment(a);
+    let right = pigment(b);
+    if left == right {
+        return;
+    }
+    let mut first = 0;
+    let mut second = 0;
+    let bias = api.rand_int(2) as u16;
+    for shift in [0, 4, 8].iter().cloned() {
+        let sum = ((left >> shift) & 15) + ((right >> shift) & 15);
+        let part = (sum + bias) / 2;
+        first |= part << shift;
+        second |= (sum - part) << shift;
+    }
+    let tint = |cell: Cell, color: u16| {
+        let direction = cell.ra & 1;
+        if color == 0 {
+            Cell { ra: 126 | direction, rb: 0, ..cell }
+        } else {
+            Cell {
+                ra: ((color as u8) << 1) | direction,
+                rb: 128 | ((color >> 5) as u8 & 124) | (cell.rb & 3),
+                ..cell
+            }
+        }
+    };
+    api.set(0, 0, tint(a, first));
+    api.set(x, y, tint(b, second));
 }

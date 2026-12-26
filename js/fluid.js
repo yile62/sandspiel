@@ -1019,6 +1019,13 @@ function startFluid({ universe }) {
     gl.bindTexture(gl.TEXTURE_2D, source);
     gl.uniform1i(displayProgram.uniforms.uTexture, 0);
     gl.uniform1f(displayProgram.uniforms.smokeScale, scale);
+    // 只在水墨显示时采样烟雾边缘，像素模式和存档仍读原始浓度。
+    const wash = !scale && !window.UI?.state.pixel;
+    gl.uniform2f(
+      displayProgram.uniforms.texelSize,
+      wash ? 1 / texWidth : 0,
+      wash ? 1 / texHeight : 0
+    );
     blit(target);
   }
 
@@ -1078,7 +1085,14 @@ function startFluid({ universe }) {
 
   // 读档后可能保持暂停，先画出纸色，不能等第一次模拟才初始化底图。
   display();
-  return { update, reset, setUniverse, saveSmoke, restoreSmoke };
+  return {
+    update,
+    reset,
+    setUniverse,
+    saveSmoke,
+    restoreSmoke,
+    displayScreen: display,
+  };
 }
 
 export { startFluid };

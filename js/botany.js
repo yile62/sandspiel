@@ -167,7 +167,7 @@ export function drawPlants(ctx, life, weather) {
 
 // 松枝横展，桃枝上扬。主干折处加赭色飞白，末梢再分叉。
 function tree(tools, pine) {
-  const { ctx, random, brush, stroke, dot, color, season } = tools;
+  const { ctx, random, brush, dot, color, season } = tools;
   if (pine && !tools.needles) tools.needles = stamp(color, season, true);
   if (!pine && tools.bloom && !tools.flower)
     tools.flower = stamp(color, season, false);
@@ -213,14 +213,23 @@ function tree(tools, pine) {
     );
   }
   ctx.restore();
-  function branch(x, y, tx, ty, w) {
+  function branch(x, y, tx, ty, w, tip) {
     const dx = tx - x;
     const dy = ty - y;
     const bend = random() * 5 - 2.5;
-    stroke(x, y, dx, dy, w * 0.86, wood, bend);
+    branchStroke(ctx, x, y, dx, dy, bend, w, tip, wood);
     if (w > 1.2) {
-      stroke(x - w * 0.09, y, dx, dy, w * 0.45, color.umber + "9e", bend);
-      brush(x - w * 0.2, y, dx + bend, dy, w * 0.12, color.moss + "76");
+      branchStroke(
+        ctx,
+        x,
+        y - w * 0.15,
+        dx,
+        dy,
+        bend,
+        w * 0.38,
+        0,
+        color.umber + "9e"
+      );
       dot(x + w * 0.33, y - 1, w * 0.26, w * 0.14, color.grass + "9b", -0.5);
     }
     return bend;
@@ -230,14 +239,15 @@ function tree(tools, pine) {
     const ty = endY + random() * 4 - 2;
     const mx = (x + tx) / 2;
     const my = (y + ty) / 2 + random() * 5;
-    branch(x, y, mx, my, 2.84 - i * 0.33);
-    const bend = branch(mx, my, tx, ty, 1.54 - i * 0.15);
+    const joint = 1.72 - i * 0.15;
+    branch(x, y, mx, my, 3.16 - i * 0.33, joint);
+    const bend = branch(mx, my, tx, ty, joint, 0.5);
     for (let j = 0; j < 3; j++) {
       const sx = mx + ((tx - mx) * j) / 2 + (j === 1 ? bend * 0.5 : 0);
       const sy = my + ((ty - my) * j) / 2;
       const dx = Math.sign(tx - mx) * ((j - 1) * 5 + random() * 5 - 2);
       const dy = -3 - random() * (pine ? 4 : 8);
-      stroke(sx, sy, dx, dy, 0.85, wood, dx * 0.3);
+      branchStroke(ctx, sx, sy, dx, dy, dx * 0.3, 1.12, 0, wood);
       if (pine) pineSpray(tools, sx + dx, sy + dy);
       else peachTwig(tools, sx, sy, dx, dy);
     }
@@ -401,4 +411,27 @@ function lotus({ random, dot, brush, color, live, bloom, stroke, season }) {
       0.59,
       color.gold
     );
+}
+
+// 沿枝条首尾的切线转动笔锋，根部按笔，梢端提笔。分叉沿用同一条弧线。
+function branchStroke(ctx, x, y, dx, dy, bend, width, tip, ink) {
+  const cx = x + dx * 0.5 + bend;
+  const cy = y + dy * 0.5;
+  const tx = x + dx;
+  const ty = y + dy;
+  const start = (width * 0.5) / (Math.hypot(cx - x, cy - y) || 1);
+  const end = (tip * 0.5) / (Math.hypot(tx - cx, ty - cy) || 1);
+  const ax = (y - cy) * start;
+  const ay = (cx - x) * start;
+  const bx = (cy - ty) * end;
+  const by = (tx - cx) * end;
+  const mx = (ax + bx) * 0.6;
+  const my = (ay + by) * 0.6;
+  ctx.fillStyle = ink;
+  ctx.beginPath();
+  ctx.moveTo(x + ax, y + ay);
+  ctx.quadraticCurveTo(cx + mx, cy + my, tx + bx, ty + by);
+  ctx.lineTo(tx - bx, ty - by);
+  ctx.quadraticCurveTo(cx - mx, cy - my, x - ax, y - ay);
+  ctx.fill();
 }
