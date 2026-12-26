@@ -78,21 +78,18 @@ export function rgbaToSpecies(r, g, b, a) {
   return species ? species : Species.Empty;
 }
 
-export async function svgToImageData (svgString) {
-  const width = 300;
-  const height = 300;
-
+export async function svgToImageData (svgString, width = 300, height = 300) {
   return new Promise((resolve, reject) => {
     const parser = new DOMParser();
     const doc = parser.parseFromString(svgString, "image/svg+xml");
   
     const errorNode = doc.querySelector("parsererror");
-    if (errorNode) {
+    if (errorNode || doc.documentElement.localName !== "svg") {
       reject("Error while parsing SVG.");
       return;
     } 
     
-    // We want to fit any pasted SVG to the default Sandspiel universe size.
+    // 按当前地图尺寸导入，避免大地图右侧被裁掉。
     doc.documentElement.setAttribute("width", width + "px");
     doc.documentElement.setAttribute("height", height + "px");
   
@@ -106,25 +103,24 @@ export async function svgToImageData (svgString) {
     img.height = height;
   
     img.addEventListener("load", () => {
+      URL.revokeObjectURL(img.src);
       // Then we write the image pixels to a canvas.
       const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = height;
+      canvas.height = width;
       const ctx = canvas.getContext("2d");
       
-      // Transform context to match Sandspiel Universe
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate((-90 * Math.PI) / 180);
-      ctx.scale(-1, 1.0);
-      ctx.translate(-canvas.width / 2, -canvas.height / 2);
+      // 交换横纵坐标，与模拟引擎的列优先顺序一致。
+      ctx.setTransform(0, 1, 1, 0, 0, 0);
   
       ctx.drawImage(img, 0, 0);
   
-      const imgData = ctx.getImageData(0, 0, width, height);
+      const imgData = ctx.getImageData(0, 0, height, width);
       resolve(imgData);
     });
 
     img.addEventListener('error', function (error) {
+      URL.revokeObjectURL(img.src);
       reject(error);
     })
 

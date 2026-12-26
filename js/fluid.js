@@ -95,6 +95,7 @@ function startFluid({ universe }) {
       gl =
         canvas.getContext("webgl", params) ||
         canvas.getContext("experimental-webgl", params);
+    if (!gl) throw new Error("WebGL 不可用");
 
     let halfFloat;
     let supportLinearFiltering;
@@ -103,6 +104,7 @@ function startFluid({ universe }) {
       supportLinearFiltering = gl.getExtension("OES_texture_float_linear");
     } else {
       halfFloat = gl.getExtension("OES_texture_half_float");
+      if (!halfFloat) throw new Error("设备不支持半精度纹理");
       supportLinearFiltering = gl.getExtension("OES_texture_half_float_linear");
     }
 
@@ -268,6 +270,10 @@ function startFluid({ universe }) {
     }
   }
 
+  const targets = [];
+  const pbo = isWebGL2 && !isIOS ? gl.createBuffer() : null;
+  let width = universe.width();
+  let height = universe.height();
   let texWidth;
   let texHeight;
   let density;
@@ -300,8 +306,13 @@ function startFluid({ universe }) {
   );
 
   function initFramebuffers() {
-    texWidth = gl.drawingBufferWidth >> config.TEXTURE_DOWNSAMPLE;
-    texHeight = gl.drawingBufferHeight >> config.TEXTURE_DOWNSAMPLE;
+    // 风场和材料同样按列存储，计算时交换宽高，最终显示时才转回。
+    texWidth = height >> config.TEXTURE_DOWNSAMPLE;
+    texHeight = width >> config.TEXTURE_DOWNSAMPLE;
+    if (pbo) {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, width * height * 4, gl.STREAM_READ);
+    }
 
     const texType = ext.halfFloatTexType;
     const rgba = ext.formatRGBA;
@@ -384,7 +395,11 @@ function startFluid({ universe }) {
 
   function createFBO(texId, w, h, internalFormat, format, type, param) {
     gl.activeTexture(gl.TEXTURE0 + texId);
-    let texture = gl.createTexture();
+    // 换地图只重置已有纹理和帧缓冲，避免反复开辟显存。
+    const [texture, fbo] = targets[texId] || [
+      gl.createTexture(),
+      gl.createFramebuffer(),
+    ];
 
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, param);
@@ -403,7 +418,6 @@ function startFluid({ universe }) {
       null
     );
 
-    let fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(
       gl.FRAMEBUFFER,
@@ -415,7 +429,8 @@ function startFluid({ universe }) {
     gl.viewport(0, 0, w, h);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    return [texture, fbo, texId];
+    targets[texId] = [texture, fbo, texId];
+    return targets[texId];
   }
 
   function createDoubleFBO(texId, w, h, internalFormat, format, type, param) {
@@ -437,9 +452,6 @@ function startFluid({ universe }) {
     };
   }
 
-  const width = universe.width();
-  const height = universe.height();
-
   const blit = (() => {
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(
@@ -453,16 +465,6 @@ function startFluid({ universe }) {
       new Uint16Array([0, 1, 2, 0, 2, 3]),
       gl.STATIC_DRAW
     );
-
-    if (isWebGL2 && !isIOS) {
-      const pbo = gl.createBuffer();
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
-      gl.bufferData(
-        gl.PIXEL_PACK_BUFFER,
-        new Uint8Array(width * height * 4),
-        gl.STATIC_DRAW
-      );
-    }
 
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(0);
@@ -496,6 +498,7 @@ function startFluid({ universe }) {
   );
 
   function reset() {
+    cancelWind();
     clearProgram.bind();
 
     var texUnit = 0;
@@ -599,8 +602,8 @@ function startFluid({ universe }) {
       gl.TEXTURE_2D,
       0,
       gl.RGBA,
-      width,
       height,
+      width,
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
@@ -612,8 +615,8 @@ function startFluid({ universe }) {
       gl.TEXTURE_2D,
       0,
       gl.RGBA,
-      width,
       height,
+      width,
       0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
@@ -656,8 +659,8 @@ function startFluid({ universe }) {
       const pointer = pointers[i];
       if (pointer.moved && window.UI.state.selectedElement < 0) {
         splat(pointer.x, pointer.y, pointer.dx, pointer.dy, pointer.color);
-        pointer.moved = false;
       }
+      pointer.moved = false;
     }
 
     // CURL
@@ -800,17 +803,18 @@ function startFluid({ universe }) {
     // gl.uniform1i(velocityOutProgram.uniforms.uTexture, velocity.read[2]);
     // gl.uniform1i(velocityOutProgram.uniforms.uPressure, pressure.read[2]);
     blit(velocityOut[1]);
-    if (!isWebGL2 || isIOS) {
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, winds);
+    if (!pbo) {
+      gl.readPixels(0, 0, height, width, gl.RGBA, gl.UNSIGNED_BYTE, winds);
     } else if (sync === undefined) {
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.readPixels(0, 0, height, width, gl.RGBA, gl.UNSIGNED_BYTE, 0);
       sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     } else {
       const status = gl.clientWaitSync(sync, 0, 0);
 
       if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+        gl.deleteSync(sync);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, winds);
-        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.readPixels(0, 0, height, width, gl.RGBA, gl.UNSIGNED_BYTE, 0);
         sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       }
     }
@@ -852,21 +856,7 @@ function startFluid({ universe }) {
     blit(velocity.write[1]);
     velocity.swap();
 
-    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-
-    // DISPLAY
-    // density ->
-    // null/renderbuffer?
-    displayProgram.bind();
-
-    var texUnit = 0;
-    gl.activeTexture(gl.TEXTURE0 + texUnit);
-    gl.bindTexture(gl.TEXTURE_2D, density.read[0]);
-    gl.uniform1i(displayProgram.uniforms.uTexture, texUnit++);
-
-    // gl.uniform1i(displayProgram.uniforms.uTexture, density.read[2]);
-
-    blit(null);
+    display();
   }
 
   function splat(x, y, dx, dy, color) {
@@ -880,7 +870,7 @@ function startFluid({ universe }) {
     // gl.uniform1i(splatProgram.uniforms.uTarget, velocity.read[2]);
     gl.uniform1f(
       splatProgram.uniforms.aspectRatio,
-      canvas.width / canvas.height
+      canvas.height / canvas.width
     );
     gl.uniform2f(
       splatProgram.uniforms.point,
@@ -931,9 +921,14 @@ function startFluid({ universe }) {
   window.addEventListener("deviceorientation", resize, true);
 
   sandCanvas.addEventListener("mousemove", (e) => {
+    if (!(e.buttons & 1)) {
+      pointers[0].down = false;
+      return;
+    }
+    if (!pointers[0].down) return;
     const canvasLeft = (e.clientX - boundingRect.left) * scaleX;
     const canvasTop = (e.clientY - boundingRect.top) * scaleY;
-    pointers[0].moved = pointers[0].down;
+    pointers[0].moved = !window.paused;
     pointers[0].dx = (canvasLeft - pointers[0].x) * 10.0;
     pointers[0].dy = (canvasTop - pointers[0].y) * 10.0;
     pointers[0].x = canvasLeft;
@@ -951,7 +946,8 @@ function startFluid({ universe }) {
       const touches = e.targetTouches;
       for (let i = 0; i < touches.length; i++) {
         let pointer = pointers[i];
-        pointer.moved = pointer.down && inViewport(touches[i]);
+        if (!pointer.down) continue;
+        pointer.moved = !window.paused && inViewport(touches[i]);
 
         const canvasLeft = (touches[i].clientX - boundingRect.left) * scaleX;
         const canvasTop = (touches[i].clientY - boundingRect.top) * scaleY;
@@ -966,6 +962,8 @@ function startFluid({ universe }) {
   );
 
   sandCanvas.addEventListener("mousedown", (e) => {
+    // 只有以风工具起笔的拖动才能吹风，选中风时不重放其他笔画。
+    if (e.button !== 0 || window.UI.state.selectedElement >= 0) return;
     resize();
     // 缩放或移动后，风的起点也要按当前画布位置换算。
     pointers[0].x = (e.clientX - boundingRect.left) * scaleX;
@@ -975,6 +973,7 @@ function startFluid({ universe }) {
   });
 
   sandCanvas.addEventListener("touchstart", (e) => {
+    if (window.UI.state.selectedElement >= 0) return;
     resize();
     if (e.cancelable) {
       e.preventDefault();
@@ -994,10 +993,12 @@ function startFluid({ universe }) {
     }
   });
 
-  window.addEventListener("mouseup", () => {
-    pointers[0].down = false;
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 0) pointers[0].down = false;
   });
 
+  window.addEventListener("blur", cancelWind);
+  sandCanvas.addEventListener("touchcancel", cancelWind);
   window.addEventListener("touchend", (e) => {
     const touches = e.changedTouches;
     for (let i = 0; i < touches.length; i++)
@@ -1005,7 +1006,74 @@ function startFluid({ universe }) {
         if (touches[i].identifier == pointers[j].id) pointers[j].down = false;
   });
 
-  return { update, reset };
+  function display(source = density.read[0], target = null, scale = 0) {
+    if (target) gl.viewport(0, 0, texWidth, texHeight);
+    else gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+    displayProgram.bind();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, source);
+    gl.uniform1i(displayProgram.uniforms.uTexture, 0);
+    gl.uniform1f(displayProgram.uniforms.smokeScale, scale);
+    blit(target);
+  }
+
+  function setUniverse(next) {
+    // 丢弃旧地图尚未回读的风场和手势，避免它们影响新地图的第一帧。
+    if (sync) gl.deleteSync(sync);
+    sync = undefined;
+    pointers = [new pointerPrototype()];
+    splatStack.length = 0;
+    universe = next;
+    canvas.width = width = next.width();
+    canvas.height = height = next.height();
+    initFramebuffers();
+    resize();
+    display();
+  }
+
+  function cancelWind() {
+    for (const pointer of pointers) {
+      pointer.down = false;
+      pointer.moved = false;
+    }
+  }
+
+  // 只在手动存档时回读烟雾，复用风场的八位缓冲，避免每笔都复制显存。
+  function saveSmoke() {
+    const pixels = new Uint8Array(texWidth * texHeight * 4);
+    display(density.read[0], velocityOut[1], 0.05);
+    if (pbo) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.readPixels(0, 0, texWidth, texHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    if (pbo) gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return pixels;
+  }
+
+  function restoreSmoke(pixels) {
+    if (
+      !(pixels instanceof Uint8Array) ||
+      pixels.length !== texWidth * texHeight * 4
+    )
+      return;
+    gl.bindTexture(gl.TEXTURE_2D, velocityOut[0]);
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      0,
+      0,
+      texWidth,
+      texHeight,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      pixels
+    );
+    display(velocityOut[0], density.read[1], 20);
+    display();
+  }
+
+  // 读档后可能保持暂停，先画出纸色，不能等第一次模拟才初始化底图。
+  display();
+  return { update, reset, setUniverse, saveSmoke, restoreSmoke };
 }
 
 export { startFluid };

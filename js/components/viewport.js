@@ -19,17 +19,45 @@ export default function Viewport() {
     }
   }, [zoom]);
 
+  // 从画框捕获双指事件，绘制模式与移动模式共用同一套缩放和平移。
+  useLayoutEffect(() => {
+    let pinch = null;
+    const track = (event) => {
+      if (event.targetTouches.length !== 2) return;
+      if (event.cancelable) event.preventDefault();
+      const [a, b] = event.targetTouches;
+      const x = (a.clientX + b.clientX) / 2;
+      const y = (a.clientY + b.clientY) / 2;
+      const span = Math.max(
+        1,
+        Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+      );
+      if (event.type === "touchstart") {
+        drag.current = null;
+        pinch = {
+          anchor: imagePoint(x, y),
+          zoom: Number(stage.style.getPropertyValue("--zoom")) * 100,
+          span,
+        };
+        return;
+      }
+      if (!pinch) return;
+      const next = Math.round((pinch.zoom * span) / pinch.span);
+      setZoom(Math.max(100, Math.min(300, next)));
+      followPoint(pinch.anchor, x, y);
+    };
+    stage.addEventListener("touchstart", track, true);
+    stage.addEventListener("touchmove", track, true);
+    return () => {
+      stage.removeEventListener("touchstart", track, true);
+      stage.removeEventListener("touchmove", track, true);
+    };
+  }, []);
+
   function start(event) {
     if (!event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    const view = stage.getBoundingClientRect();
-    const image = canvas.getBoundingClientRect();
-    drag.current = {
-      x: view.left - image.left + event.clientX,
-      y: view.top - image.top + event.clientY,
-      width: image.width - view.width,
-      height: image.height - view.height,
-    };
+    drag.current = imagePoint(event.clientX, event.clientY);
   }
 
   function move(event) {
@@ -37,21 +65,7 @@ export default function Viewport() {
     if (!origin || !event.currentTarget.hasPointerCapture(event.pointerId))
       return;
 
-    // 按可平移的距离记录比例，横竖屏切换后也不会拖出画布边缘。
-    const percent = (distance, range) =>
-      Math.max(0, Math.min(100, (distance / range) * 100)) + "%";
-    if (origin.width > 0) {
-      stage.style.setProperty(
-        "--view-x",
-        percent(origin.x - event.clientX, origin.width)
-      );
-    }
-    if (origin.height > 0) {
-      stage.style.setProperty(
-        "--view-y",
-        percent(origin.y - event.clientY, origin.height)
-      );
-    }
+    followPoint(origin, event.clientX, event.clientY);
   }
 
   return (
@@ -59,7 +73,7 @@ export default function Viewport() {
       <button
         id="zoom-out"
         disabled={zoom === 100}
-        onClick={() => setZoom(zoom - 25)}
+        onClick={() => setZoom(Math.max(100, zoom - 25))}
       >
         缩小
       </button>
@@ -69,7 +83,7 @@ export default function Viewport() {
       <button
         id="zoom-in"
         disabled={zoom === 300}
-        onClick={() => setZoom(zoom + 25)}
+        onClick={() => setZoom(Math.min(300, zoom + 25))}
       >
         放大
       </button>
@@ -103,4 +117,33 @@ export function inViewport({ clientX, clientY }) {
     clientY >= view.top &&
     clientY < view.bottom
   );
+}
+
+// 以画布内的相对坐标记住手指下的材料，兼容不同地图比例。
+function imagePoint(x, y) {
+  const image = canvas.getBoundingClientRect();
+  return {
+    x: (x - image.left) / image.width,
+    y: (y - image.top) / image.height,
+  };
+}
+
+function followPoint(point, x, y) {
+  const view = stage.getBoundingClientRect();
+  const image = canvas.getBoundingClientRect();
+  // 缩放时画框也可能变大，只在有余量的方向移动，最多移到画布边缘。
+  const percent = (distance, range) =>
+    Math.max(0, Math.min(100, (distance / range) * 100)) + "%";
+  if (image.width > view.width) {
+    stage.style.setProperty(
+      "--view-x",
+      percent(view.left + point.x * image.width - x, image.width - view.width)
+    );
+  }
+  if (image.height > view.height) {
+    stage.style.setProperty(
+      "--view-y",
+      percent(view.top + point.y * image.height - y, image.height - view.height)
+    );
+  }
 }

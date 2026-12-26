@@ -1,4 +1,4 @@
-import { height, universe, width } from "./index.js";
+import { height, universe, width, remember, saveProgress } from "./index.js";
 import { sizeMap } from "./components/ui";
 import { inViewport } from "./components/viewport";
 const canvas = document.getElementById("sand-canvas");
@@ -31,10 +31,12 @@ const sub = (a, b) => {
 let painting = false;
 let lastPaint = null;
 let repeat = null;
+let pendingTouch = null;
 
 canvas.addEventListener("mousedown", (event) => {
+  if (event.button !== 0) return;
   event.preventDefault();
-  universe.push_undo();
+  remember();
   painting = true;
   clearInterval(repeat);
   repeat = window.setInterval(() => paint(event), 100);
@@ -42,17 +44,21 @@ canvas.addEventListener("mousedown", (event) => {
   lastPaint = event;
 });
 
-document.body.addEventListener("mouseup", (event) => {
-  clearInterval(repeat);
-  if (painting) {
-    event.preventDefault();
-    lastPaint = null;
-    painting = false;
-  }
-});
+// 松手位置可能在画布外；切出窗口后也要结束当前笔画。
+window.addEventListener(
+  "mouseup",
+  (event) => {
+    if (event.button === 0) finishStroke();
+  },
+  true
+);
+window.addEventListener("blur", finishStroke);
 
 canvas.addEventListener("mousemove", (event) => {
-  clearInterval(repeat);
+  if (!(event.buttons & 1)) {
+    if (painting) finishStroke();
+    return;
+  }
   smoothPaint(event);
 });
 
@@ -61,48 +67,50 @@ canvas.addEventListener("mouseleave", (event) => {
   lastPaint = null;
 });
 
-// 系统手势打断触摸时停止连续落笔。
-canvas.addEventListener("touchcancel", () => {
-  clearInterval(repeat);
-  painting = false;
-  lastPaint = null;
-});
+canvas.addEventListener("touchcancel", finishStroke);
 
-canvas.addEventListener("touchstart", (event) => {
-  universe.push_undo();
-  if (event.cancelable) {
-    event.preventDefault();
-  }
-  painting = true;
-  lastPaint = null;
-  clearInterval(repeat);
-  handleTouches(event);
-});
+canvas.addEventListener(
+  "touchstart",
+  (event) => {
+    if (event.cancelable) event.preventDefault();
+    finishStroke();
+    if (event.targetTouches.length !== 1) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    // 静止时给第二指留出时间，轻点和明确拖动仍能立即落笔。
+    pendingTouch = event.targetTouches[0];
+    repeat = window.setTimeout(beginTouch, 320);
+  },
+  true
+);
 
 canvas.addEventListener("touchend", (event) => {
-  if (event.cancelable) {
-    event.preventDefault();
-  }
-  // 有手指仍留在画布时继续落笔，避免两根手指之间产生连线。
-  const touches = event.targetTouches;
-  lastPaint = touches.length === 1 ? touches[0] : null;
-  painting = touches.length > 0;
-  clearInterval(repeat);
-  if (lastPaint) {
-    const point = lastPaint;
-    repeat = window.setInterval(() => paint(point), 100);
-  }
+  if (event.cancelable) event.preventDefault();
+  if (pendingTouch) beginTouch();
+  finishStroke();
 });
 
-canvas.addEventListener("touchmove", (event) => {
-  if (!window.paused) {
-    if (event.cancelable) {
-      event.preventDefault();
+canvas.addEventListener(
+  "touchmove",
+  (event) => {
+    if (event.cancelable) event.preventDefault();
+    if (
+      pendingTouch &&
+      event.targetTouches.length === 1 &&
+      eventDistance(pendingTouch, event.targetTouches[0]) >= 4
+    ) {
+      beginTouch();
     }
-  }
-  clearInterval(repeat);
-  handleTouches(event);
-});
+    // 双指结束后须重新落指才可绘制，避免残留手指吹风或划线。
+    if (!painting || event.targetTouches.length !== 1) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    smoothPaint(event.targetTouches[0]);
+  },
+  true
+);
 
 function smoothPaint(event) {
   clearInterval(repeat);
@@ -113,7 +121,9 @@ function smoothPaint(event) {
   repeat = window.setInterval(() => paint(event), 100);
   let size = sizeMap[window.UI.state.size];
   let i = 0;
-  let step = Math.max(size / 5, 1);
+  // 手机上一个屏幕像素可能覆盖多个模拟格，缩短补点间隔避免细线断开。
+  const cell = canvas.getBoundingClientRect().width / width;
+  const step = Math.max(size / 5, 1) * Math.min(1, cell);
   if (lastPaint) {
     while (eventDistance(startEvent, lastPaint) > step) {
       let d = eventDistance(startEvent, lastPaint);
@@ -132,15 +142,6 @@ function smoothPaint(event) {
 
   lastPaint = inViewport(event) ? event : null;
 }
-
-const handleTouches = (event) => {
-  let touches = Array.from(event.targetTouches);
-  if (touches.length == 1) {
-    smoothPaint(touches[0]);
-  } else {
-    touches.forEach(paint);
-  }
-};
 
 const paint = (event) => {
   if (!painting || !inViewport(event)) {
@@ -164,3 +165,20 @@ const paint = (event) => {
     window.UI.state.selectedElement
   );
 };
+
+function beginTouch() {
+  remember();
+  painting = true;
+  smoothPaint(pendingTouch);
+  pendingTouch = null;
+}
+
+function finishStroke() {
+  clearInterval(repeat);
+  pendingTouch = null;
+  if (!painting) return;
+  painting = false;
+  lastPaint = null;
+  // 暂停时没有定时存档，落笔结束就提交当前画面，不等下一帧。
+  saveProgress();
+}

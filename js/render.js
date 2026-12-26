@@ -6,16 +6,26 @@ const pixels = require("./glsl/sand.glsl");
 const pigment = require("./glsl/pigment.glsl");
 const ink = require("./glsl/ink.glsl");
 
-let startWebGL = ({ canvas, universe, isSnapshot = false }) => {
+let startWebGL = ({
+  canvas,
+  universe,
+  isSnapshot = false,
+}) => {
   const regl = reglBuilder({
     canvas,
     attributes: { preserveDrawingBuffer: isSnapshot },
   });
-  const width = universe.width();
-  const height = universe.height();
-  const data = regl.texture({ width, height });
+  const grid = [universe.width(), universe.height()];
+  const resolution = [canvas.width, canvas.height];
+  // Rust 按列存放材料，每行纹理对应地图的一列，着色时再转回屏幕方向。
+  const data = regl.texture({ width: grid[1], height: grid[0] });
   const sheet = regl.framebuffer({
-    color: regl.texture({ width, height, min: "linear", mag: "linear" }),
+    color: regl.texture({
+      width: grid[0],
+      height: grid[1],
+      min: "linear",
+      mag: "linear",
+    }),
     depthStencil: false,
   });
 
@@ -52,7 +62,7 @@ let startWebGL = ({ canvas, universe, isSnapshot = false }) => {
     uniforms: {
       t: () => frame,
       data,
-      resolution: [canvas.width, canvas.height],
+      resolution: () => resolution,
       dpi: window.devicePixelRatio * 2,
       isSnapshot,
     },
@@ -70,19 +80,19 @@ let startWebGL = ({ canvas, universe, isSnapshot = false }) => {
       sheet: sheet.color[0],
       data,
       paper,
-      grid: [width, height],
+      grid: () => grid,
       isSnapshot,
     },
   });
 
   // 两种画风读取同一份模拟结果，只对颜色做插值，不能混合材料编号。
-  return () => {
+  const draw = () => {
     regl.poll();
     if (!window.paused) frame++;
     const cells = new Uint8Array(
       wasm.memory.buffer,
       universe.cells(),
-      width * height * 4
+      grid[0] * grid[1] * 4
     );
     data.subimage(cells);
     if (window.UI?.state.pixel) {
@@ -92,6 +102,18 @@ let startWebGL = ({ canvas, universe, isSnapshot = false }) => {
       drawInk();
     }
   };
+  // 换地图时复用着色器和纸纹，调整材料纹理和绘制图层的尺寸。
+  draw.setUniverse = (next) => {
+    universe = next;
+    grid[0] = next.width();
+    grid[1] = next.height();
+    resolution[0] = canvas.width;
+    resolution[1] = canvas.height;
+    data.resize(grid[1], grid[0]);
+    sheet.resize(grid[0], grid[1]);
+    frame = 0;
+  };
+  return draw;
 };
 
 let snapshot = (universe) => {

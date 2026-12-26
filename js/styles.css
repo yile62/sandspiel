@@ -68,6 +68,7 @@ button:disabled {
   display: grid;
   grid-template-columns: auto var(--rail);
   grid-template-areas: "stage ui" "submission submission";
+  align-content: center;
   align-items: center;
   justify-content: center;
   column-gap: var(--gap);
@@ -89,10 +90,14 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 .stage {
-  --side: calc(min(var(--room-x), var(--room-y)) * var(--zoom, 1));
+  /* 先等比放下全图，再按视野缩放，不拉伸大地图。 */
+  --map-width: calc(
+    min(var(--room-x), var(--room-y) * var(--aspect, 1)) * var(--zoom, 1)
+  );
+  --map-height: calc(var(--map-width) / var(--aspect, 1));
   grid-area: stage;
-  width: min(var(--side), var(--room-x));
-  height: min(var(--side), var(--room-y));
+  width: min(var(--map-width), var(--room-x));
+  height: min(var(--map-height), var(--room-y));
   position: relative;
   overflow: clip;
   isolation: isolate;
@@ -101,11 +106,11 @@ button:disabled {
   outline: 1px solid #c7beaa;
   outline-offset: 4px;
 }
-/* 两层画布始终保持正方形。位移以超出视口的部分为准，四边均可到达。 */
+/* 材料和流体共用位置与尺寸，位移只计算超出画框的部分。 */
 .stage canvas {
   position: absolute;
-  width: var(--side);
-  height: var(--side);
+  width: var(--map-width);
+  height: var(--map-height);
   left: var(--view-x, 50%);
   top: var(--view-y, 50%);
   transform: translate(
@@ -367,6 +372,54 @@ h2 {
   font: 700 17px var(--song);
 }
 
+/* 地图选择和存档复用图鉴弹层，常用工具栏保持原有高度。 */
+.map-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 18px;
+}
+#worlds-panel .map-options .mat {
+  --paint: var(--ink);
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+}
+#worlds-panel small {
+  display: block;
+  font: 13px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif;
+  letter-spacing: 0;
+}
+#worlds-panel p {
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#worlds-panel p + h2 {
+  margin: 22px 0 4px;
+}
+.slot {
+  display: grid;
+  grid-template-columns: 1fr 50px 50px;
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  padding: 9px 0;
+}
+.slot span,
+.slot small {
+  color: var(--soft);
+  font-size: 13px;
+}
+.slot span,
+.save-local {
+  margin-left: 12px;
+}
+.slot button:last-child:enabled,
+.save-local {
+  color: var(--red);
+}
+
 /* 竖屏保留常用操作，放大时优先利用按钮精简后空出的高度。 */
 @media (orientation: portrait) {
   #background {
@@ -599,6 +652,35 @@ h2 {
   .hint strong,
   .hint p {
     font-size: 12px;
+  }
+}
+@media (max-width: 360px), (orientation: landscape) and (max-height: 690px) {
+  nav {
+    gap: 2px;
+  }
+  nav :is(button, a) {
+    min-width: 30px;
+    letter-spacing: 0;
+  }
+  header:has(nav > :nth-child(5)) .seal {
+    display: none;
+  }
+  header:has(nav > :nth-child(5)) nav :is(button, a) {
+    min-width: 28px;
+  }
+}
+@media (max-width: 405px), (orientation: landscape) and (max-height: 690px) {
+  header:has(nav > :nth-child(6)) nav {
+    gap: 2px;
+  }
+  header:has(nav > :nth-child(6)) nav :is(button, a) {
+    min-width: 27px;
+    letter-spacing: 0;
+    font-size: 13px;
+  }
+  header:has(nav > :nth-child(6)) h1 {
+    font-size: 18px;
+    letter-spacing: 0;
   }
 }
 .menu-scrim {

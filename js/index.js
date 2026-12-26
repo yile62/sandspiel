@@ -25,6 +25,8 @@ import { fps } from "./fps";
 import {} from "./paint";
 import {} from "./app";
 import { startFluid } from "./fluid";
+import * as wasm from "../crate/pkg/sandtable_bg.wasm";
+import { lastWorld, writeWorld, keepDraft } from "./worlds";
 
 
 const isBench = window.location.pathname === "/bench";
@@ -71,25 +73,15 @@ if (!window.inkOffline && "serviceWorker" in navigator) {
   });
 }
 
-let n = 300;
-const universe = isBench ? window.u : Universe.new(n, n);
-
-let width = n;
-let height = n;
-const canvas = document.getElementById("sand-canvas");
-
-// 模拟仍是 300 格，单独提高绘制精度，避免手机高倍屏重复放大。
-canvas.height = canvas.width = n * 3;
-
+let width = 300;
+let height = 300;
+let universe;
 let fluid;
 let drawSand;
-if (!isBench) {
-  fluid = startFluid({ universe });
-  drawSand = startWebGL({ canvas, universe });
-} else {
-  fluid = window.f;
-  drawSand = window.r;
-}
+let saveTimer;
+const canvas = document.getElementById("sand-canvas");
+const background = document.getElementById("background");
+
 const renderLoop = () => {
   if (!window.paused) {
     fps.render(); // new
@@ -100,16 +92,25 @@ const renderLoop = () => {
 
   window.animationId = requestAnimationFrame(renderLoop);
 };
-renderLoop();
-window.u = universe;
-
-if (!isBench) {
-  // 离线包从可编辑的画例开始，在线版保留原有开场及作品加载流程。
-  if (window.inkOffline) {
-    paintExample(universe);
-  } else {
-    boot(width, height);
-  }
+if (isBench) {
+  universe = window.u;
+  fluid = window.f;
+  drawSand = window.r;
+  canvas.height = canvas.width = 900;
+  renderLoop();
+} else {
+  startGame().catch((error) => {
+    // 设备无法建立绘图环境时，用明确提示代替无法点击的游戏界面。
+    console.error(error);
+    window.paused = true;
+    const notice = document.createElement("p");
+    notice.className = "menu";
+    notice.setAttribute("role", "alert");
+    notice.textContent =
+      "沙盘启动失败。请使用支持 WebGL 的浏览器，开启硬件加速后重新加载。";
+    background.replaceChildren(notice);
+    background.inert = false;
+  });
 }
 
 function reset(clearCells = true) {
@@ -118,19 +119,27 @@ function reset(clearCells = true) {
   fluid.reset();
   fluid.update();
 
-  if (clearCells) universe.reset();
+  if (clearCells) {
+    universe.reset();
+  }
 }
 
 document.addEventListener("keydown", function (event) {
-  if ((event.ctrlKey || event.metaKey) && event.key === "z") {
-    reset(false);
-    universe.pop_undo();
+  if (
+    canEditCanvas(event) &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    event.key === "z"
+  ) {
+    event.preventDefault();
+    undo();
   }
 });
 
 document.addEventListener("paste", function (event) {
-  const text = event.clipboardData.getData("text/plain");
-  if (text.includes("<svg")) {
+  if (!canEditCanvas(event)) return;
+  const text = event.clipboardData?.getData("text/plain");
+  if (text?.includes("<svg")) {
     event.preventDefault();
     window.UI.loadSVG(text);
   }
@@ -140,3 +149,154 @@ if (!window.inkOffline) {
   (window.adsbygoogle = window.adsbygoogle || []).push({});
 }
 export { canvas, width, height, universe, reset, drawSand };
+
+// 先恢复上一次的地图，再启动模拟，避免开场动画覆盖存档。
+async function startGame() {
+  background.inert = true;
+  // 直接打开画廊等页面时也要恢复其下方的本地画布，分享链接除外。
+  const local =
+    window.inkOffline ||
+    (location.pathname !== "/school" &&
+      (location.pathname !== "/" || !location.hash));
+  const recovering = local && history.state?.inkDraft;
+  const record = local ? await lastWorld() : null;
+  changeWorld(record?.width || 300, record);
+  // 暂停中的地图没有定时写入，恢复的最后一笔也应及时落盘。
+  if (recovering && record) saveProgress();
+  if (!record && !window.inkOffline) boot(width, height);
+  background.inert = false;
+  renderLoop();
+
+  // 笔画结束时由绘制层保存，模拟中定时保存，切到后台立即保存。
+  window.setInterval(() => {
+    if (!document.hidden && !window.paused) saveProgress();
+  }, 12000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) saveProgress();
+  });
+  window.addEventListener("pagehide", () => saveProgress());
+  window.addEventListener("beforeunload", () => {
+    if (saveTimer) saveProgress();
+    keepDraft();
+  });
+}
+
+export function changeWorld(nextWidth, record) {
+  const previous = universe;
+  width = nextWidth;
+  height = width === 600 ? 450 : 300;
+  universe = Universe.new(width, height);
+  window.u = universe;
+  if (previous || record) window.stopboot = true;
+
+  // 两种地图保持相同的输出高度，横向多出的格子可单独落笔。
+  canvas.height = 900;
+  canvas.width = width === 600 ? 1200 : 900;
+  background.style.setProperty("--aspect", width / height);
+  if (previous) {
+    fluid.setUniverse(universe);
+    drawSand.setUniverse(universe);
+    previous.free();
+  } else {
+    fluid = startFluid({ universe });
+    drawSand = startWebGL({ canvas, universe });
+  }
+
+  const winds = new Uint8Array(
+    wasm.memory.buffer,
+    universe.winds(),
+    width * height * 4
+  );
+  if (record) {
+    winds.set(record.winds);
+    new Uint8Array(
+      wasm.memory.buffer,
+      universe.cells(),
+      record.cells.length
+    ).set(record.cells);
+    universe.set_generation(record.generation);
+    if (record.smoke) fluid.restoreSmoke(record.smoke);
+  } else {
+    // 零风速在引擎内以 126 表示，避免第一帧把刚画好的山石吹偏。
+    for (let i = 0; i < winds.length; i += 4) winds[i] = winds[i + 1] = 126;
+    if (window.inkOffline || previous) paintExample(universe);
+  }
+  const { wasPaused, paused, pixel, selectedElement, size } = window.UI.state;
+  window.paused = record?.paused ?? (previous ? wasPaused : paused);
+  window.UI.setState({
+    mapWidth: width,
+    viewId: window.UI.state.viewId + 1,
+    paused: window.paused,
+    pixel: record?.pixel ?? pixel,
+    size: record?.size ?? size,
+    selectedElement: record?.selectedElement ?? selectedElement,
+    panel: null,
+    currentSubmission: null,
+    preview: null,
+  });
+  drawSand();
+}
+
+export function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveProgress(), 350);
+}
+
+export function saveProgress(slot, expectedTime) {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const state = window.UI.state;
+  // 画廊作品沿用原有分享格式，不能自动覆盖本地的创作。
+  if (
+    isBench ||
+    !universe ||
+    (!window.inkOffline &&
+      (location.hash ||
+        location.pathname !== "/" ||
+        state.currentSubmission))
+  )
+    return;
+  return writeWorld(
+    universe,
+    {
+      paused:
+        state.panel
+          ? state.wasPaused
+          : state.paused,
+      pixel: state.pixel,
+      size: state.size,
+      selectedElement: state.selectedElement,
+      smoke: slot ? fluid.saveSmoke() : null,
+    },
+    slot,
+    expectedTime
+  );
+}
+
+export function remember(clear = false) {
+  if (clear) universe.flush_undos();
+  universe.push_undo();
+}
+
+export function undo() {
+  reset(false);
+  universe.pop_undo();
+  scheduleSave();
+}
+
+// 搜索、登录、发布和其他弹窗中的粘贴与撤销只交给当前控件。
+function canEditCanvas(event) {
+  if (!universe || !canvas.isConnected || event.defaultPrevented) return false;
+  if (
+    event.target.isContentEditable ||
+    event.target.closest?.("input,textarea,select")
+  )
+    return false;
+  const { panel, submissionMenuOpen } =
+    window.UI.state;
+  return (
+    !panel &&
+    !submissionMenuOpen &&
+    (window.inkOffline || location.pathname === "/")
+  );
+}

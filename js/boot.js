@@ -67,8 +67,10 @@ export { sleep, boot };
 
 export function paintExample(world) {
   // 画例是可继续操作的沙盘，松树、石岸与池水全部由真实材料组成。
+  const scale = world.height() / 300;
+  const extra = world.width() / scale - 300;
   const paint = (x, y, d, id) =>
-    world.paint(Math.round(x), Math.round(y), d, id);
+    world.paint(Math.round(x * scale), Math.round(y * scale), d * scale, id);
   const branch = (width, points) => {
     for (let i = 1; i < points.length; i++) {
       const [x, y] = points[i - 1];
@@ -170,14 +172,16 @@ export function paintExample(world) {
       paint(x + dx, y - dy - Math.random() * 5, 2, Species.Plant);
     }
   }
-  // 岩石与岸边相接，沙和水会随玩家落笔重新沉降。
-  for (let x = 0; x < 300; x++) {
-    const hill = Math.max(0, 76 - x * 0.48, (x - 211) * 0.58);
+  // 宽画幅向右延展湖面，逐格铺底，避免放大后在沙岸留下缝隙。
+  for (let column = 0; column < world.width(); column++) {
+    const x = column / scale;
+    const right = x - extra;
+    const hill = Math.max(0, 76 - x * 0.48, (right - 211) * 0.58);
     const shore = 291 - hill + 4 * Math.sin(x / 11);
     const crest = Math.max(
       0,
-      68 - Math.abs(x - 277) * 1.61,
-      36 - Math.abs(x - 238) * 1.25,
+      68 - Math.abs(right - 277) * 1.61,
+      36 - Math.abs(right - 238) * 1.25,
       23 - Math.abs(x - 110) * 1.36
     );
     const top = Math.round(
@@ -186,11 +190,19 @@ export function paintExample(world) {
         (crest ? 4 * Math.sin(x * 0.41) + 3 * Math.sin(x * 0.17) : 0) +
         Math.random() * 3
     );
-    for (let y = top; y < 300; y++)
-      paint(x, y, 1, y < shore ? Species.Stone : Species.Sand);
-    for (let y = 249; y < top; y++) paint(x, y, 1, Species.Water);
+    const bank = Math.round(top * scale);
+    for (let y = bank; y < world.height(); y++)
+      world.paint(
+        column,
+        y,
+        1,
+        y < shore * scale ? Species.Stone : Species.Sand
+      );
+    for (let y = Math.round(249 * scale); y < bank; y++)
+      world.paint(column, y, 1, Species.Water);
   }
-  for (const x of [7, 22, 34, 73, 87, 291]) paint(x, 204, 6, Species.Seed);
+  for (const x of [7, 22, 34, 73, 87, 291 + extra])
+    paint(x, 204, 6, Species.Seed);
   for (let i = 0; i < 23; i++)
     paint(
       188 + 6 * Math.cos(i * 0.18),

@@ -6,7 +6,18 @@ import * as wasm from "../../crate/pkg/sandtable_bg.wasm";
 import { Species } from "../../crate/pkg/sandtable";
 const memory = wasm.memory;
 
-import { height, universe, width, reset, drawSand } from "../index.js";
+import {
+  height,
+  universe,
+  width,
+  reset,
+  drawSand,
+  scheduleSave,
+  saveProgress,
+  changeWorld,
+  remember,
+  undo,
+} from "../index.js";
 import { snapshot } from "../render.js";
 import { functions, storage } from "../api.js";
 import SignInButton from "./signinButton.js";
@@ -18,6 +29,7 @@ import Info from "./info";
 import { paintExample } from "../boot";
 import { materials } from "./materials";
 import Viewport from "./viewport";
+import WorldPanel from "./worldPanel";
 
 window.species = Species;
 let sizeMap = [1, 3, 7, 19, 39];
@@ -30,6 +42,9 @@ class Index extends React.Component {
       submissionMenuOpen: false,
       paused: false,
       submitting: false,
+      mapWidth: 300,
+      viewId: 0,
+      switching: false,
       panel: null,
       pixel: false,
       size: 2,
@@ -101,6 +116,7 @@ class Index extends React.Component {
   togglePause() {
     window.paused = !this.state.paused;
     this.setState({ paused: !this.state.paused });
+    scheduleSave();
   }
   play() {
     window.paused = false;
@@ -113,19 +129,17 @@ class Index extends React.Component {
 
   setSize(event, size) {
     event.preventDefault();
-    this.setState({
-      size,
-    });
+    this.setState({ size }, scheduleSave);
   }
   reset() {
     if (window.confirm("确定清空画布吗？")) {
-      this.play();
       // 防止开场动画将材料重新撒回刚清空的画布。
       window.stopboot = true;
       if (!window.inkOffline) window.location = "#";
-      universe.push_undo();
+      remember();
       this.setState({ currentSubmission: null });
       reset();
+      scheduleSave();
     }
   }
   menu() {
@@ -263,16 +277,34 @@ class Index extends React.Component {
   }
 
   async loadSVG(svgString) {
-    const imgData = await svgToImageData(svgString);
+    const target = universe;
+    let imgData;
+    try {
+      imgData = await svgToImageData(svgString, width, height);
+    } catch {
+      window.alert("无法读取 SVG，请检查图形内容。原画已保留。");
+      return;
+    }
+    if (
+      target !== universe ||
+      this.state.panel ||
+      this.state.submissionMenuOpen
+    )
+      return;
+    if (
+      !window.confirm("导入这幅 SVG 并替换当前画布吗？可用「撤销」恢复原画。")
+    )
+      return;
 
+    // 复制历史记录可能扩展模拟内存，保留原画后再获取写入位置。
+    remember();
+    reset();
+    window.stopboot = true;
     const cellsData = new Uint8Array(
       memory.buffer,
       universe.cells(),
       width * height * 4
     );
-
-    reset();
-    window.stopboot = true;
 
     for (let i = 0, len = width * height * 4; i < len; i += 4) {
       const species = rgbaToSpecies(
@@ -286,10 +318,8 @@ class Index extends React.Component {
       cellsData[i + 2] = 0; // register B
       cellsData[i + 3] = 0; // clock
     }
-    universe.flush_undos();
-    universe.push_undo();
-
     this.pause();
+    scheduleSave();
   }
 
   load() {
@@ -298,6 +328,8 @@ class Index extends React.Component {
     if (window.inkOffline || id === "") {
       return;
     }
+    // 分享链接只接受原版 300 格作品，避免大地图把方形数据读错位。
+    if (this.state.mapWidth !== 300) changeWorld(300);
 
     if (this.state.currentSubmission && this.state.currentSubmission.id == id) {
       return;
@@ -363,8 +395,7 @@ class Index extends React.Component {
                   for (var i = 0; i < width * height * 4; i++) {
                     cellsData[i] = imgData.data[i];
                   }
-                  universe.flush_undos();
-                  universe.push_undo();
+                  remember(true);
                   this.pause();
                 };
               })
@@ -439,10 +470,18 @@ class Index extends React.Component {
       currentSubmission && currentSubmission.id
         ? `#${currentSubmission.id}`
         : "";
-    const { pixel, panel } = this.state;
+    const { pixel, panel, mapWidth, switching } = this.state;
     const current = materials.find((item) => item.id === selectedElement);
     const community =
-      !window.inkOffline && !window.location.pathname.includes("school");
+      !window.inkOffline &&
+      mapWidth === 300 &&
+      !window.location.pathname.includes("school");
+    // 社区作品使用原版方形格式，大地图只在本机保存。
+    const local =
+      window.inkOffline ||
+      (this.props.location.pathname === "/" &&
+        !this.props.location.hash &&
+        !currentSubmission);
     return (
       <React.Fragment>
         <header>
@@ -452,14 +491,15 @@ class Index extends React.Component {
           </div>
 
           <nav>
-            {window.inkOffline && (
+            {(window.inkOffline || mapWidth === 600) && (
               <button
                 id="example"
                 onClick={() => {
-                  universe.push_undo();
+                  remember();
                   reset();
                   paintExample(universe);
                   this.play();
+                  scheduleSave();
                 }}
               >
                 画例
@@ -467,9 +507,23 @@ class Index extends React.Component {
             )}
             {community && (
               <>
-                <Link to={{ pathname: "/browse/", hash }}>画廊</Link>
+                <Link
+                  to={{ pathname: "/browse/", hash }}
+                  onClick={() => saveProgress()}
+                >
+                  画廊
+                </Link>
                 <button onClick={() => this.upload()}>发布</button>
               </>
+            )}
+            {local && (
+              <button
+                id="worlds"
+                title="地图与存档"
+                onClick={() => this.showPanel("worlds")}
+              >
+                地图
+              </button>
             )}
             <button id="save" onClick={() => this.showPanel("save")}>
               保存
@@ -487,28 +541,21 @@ class Index extends React.Component {
           >
             {paused ? "继续" : "暂停"}
           </button>
-          <button
-            id="undo"
-            onClick={() => {
-              // 仅重置风场，撤销栈为空时保留当前画面。
-              reset(false);
-              universe.pop_undo();
-            }}
-          >
+          <button id="undo" onClick={undo}>
             撤销
           </button>
           <button id="clear" onClick={() => this.reset()}>
             清空
           </button>
         </div>
-        <Viewport />
+        <Viewport key={this.state.viewId} />
         <aside>
           <div className="heading">
             <h2>元素</h2>
             <button
               id="scene"
               aria-pressed={pixel}
-              onClick={() => this.setState({ pixel: !pixel })}
+              onClick={() => this.setState({ pixel: !pixel }, scheduleSave)}
             >
               {pixel ? "回到水墨" : "对比像素"}
             </button>
@@ -524,7 +571,9 @@ class Index extends React.Component {
                 key={item.id}
                 aria-pressed={item === current}
                 style={{ "--paint": item.color }}
-                onClick={() => this.setState({ selectedElement: item.id })}
+                onClick={() =>
+                  this.setState({ selectedElement: item.id }, scheduleSave)
+                }
               >
                 {item.name}
               </button>
@@ -554,15 +603,28 @@ class Index extends React.Component {
         </aside>
         {panel && (
           <div className="menu-scrim">
-            <div className="menu manual" role="dialog" aria-modal="true">
+            <div
+              className="menu manual"
+              role="dialog"
+              aria-modal="true"
+              onKeyDown={(event) => this.panelKeyDown(event)}
+            >
               <button
+                autoFocus
                 className="x"
                 aria-label="关闭"
+                disabled={switching}
                 onClick={() => this.hidePanel()}
               >
                 ×
               </button>
-              {panel === "save" ? (
+              {panel === "worlds" ? (
+                <WorldPanel
+                  width={mapWidth}
+                  busy={switching}
+                  onBusy={(switching) => this.setState({ switching })}
+                />
+              ) : panel === "save" ? (
                 <>
                   <h2>保存画作</h2>
                   <p>长按图片保存到相册，或下载到本机。</p>
@@ -570,12 +632,22 @@ class Index extends React.Component {
                   <a download="墨里流沙.png" href={this.state.preview}>
                     下载图片
                   </a>
+                  {local && (
+                    <button
+                      className="save-local"
+                      onClick={() =>
+                        this.setState({ panel: "worlds", preview: null })
+                      }
+                    >
+                      本地存档
+                    </button>
+                  )}
                 </>
               ) : (
                 <Info
                   book={panel === "book"}
                   select={(item) => {
-                    this.setState({ selectedElement: item.id });
+                    this.setState({ selectedElement: item.id }, scheduleSave);
                     this.hidePanel();
                   }}
                 />
@@ -627,14 +699,17 @@ class Index extends React.Component {
   }
   // 预览沿用当前帧，避免切换画风或保存时重新模拟。
   showPanel(panel) {
+    this.panelTrigger = document.activeElement;
     const wasPaused = this.state.paused;
+    if (panel === "worlds" || panel === "save") saveProgress();
     this.pause();
     let preview = null;
     if (panel === "save") {
       drawSand();
       const image = document.createElement("canvas");
       const sand = document.getElementById("sand-canvas");
-      image.width = image.height = sand.width;
+      image.width = sand.width;
+      image.height = sand.height;
       const context = image.getContext("2d");
       context.fillStyle = "#fcfaf0";
       context.fillRect(0, 0, image.width, image.height);
@@ -653,7 +728,24 @@ class Index extends React.Component {
 
   hidePanel() {
     if (!this.state.wasPaused) this.play();
-    this.setState({ panel: null, preview: null });
+    this.setState({ panel: null, preview: null }, () =>
+      this.panelTrigger?.focus()
+    );
+  }
+
+  panelKeyDown(event) {
+    if (event.key === "Escape" && !this.state.switching) this.hidePanel();
+    if (event.key !== "Tab") return;
+    // Tab 只在弹窗内循环，避免按回车时意外启动被遮住的沙盘。
+    const items = event.currentTarget.querySelectorAll(
+      "button:enabled, input:enabled, a[href]"
+    );
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
   }
 }
 

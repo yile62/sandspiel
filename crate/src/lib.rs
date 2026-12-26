@@ -331,6 +331,15 @@ impl Universe {
             rng,
         }
     }
+
+    // 材料单元用时钟标记本轮是否已经移动，读档时须同步恢复。
+    pub fn generation(&self) -> u8 {
+        self.generation
+    }
+
+    pub fn set_generation(&mut self, generation: u8) {
+        self.generation = generation;
+    }
 }
 
 //private methods
