@@ -29,6 +29,7 @@ import { fetchVotedIds } from "../votes.js";
 import Menu from "./menu";
 import Info from "./info";
 import { paintExample } from "../boot";
+import { lastWorld } from "../worlds";
 import { materials } from "./materials";
 import Viewport from "./viewport";
 import WorldPanel from "./worldPanel";
@@ -54,6 +55,7 @@ class Index extends React.Component {
       size: 2,
       dataURL: {},
       currentSubmission: null,
+      restoringLocal: false,
       selectedElement: Species.Water,
     };
     window.UI = this;
@@ -64,12 +66,11 @@ class Index extends React.Component {
     ) {
       window.setTimeout(() => this.pause(), 50);
     }
-
-    this.load();
   }
 
   componentDidMount() {
     if (window.inkOffline) return;
+    if (this.props.location.hash) this.load();
     this.unregisterAuthObserver = firebase.auth().onAuthStateChanged((user) => {
       if (user && this.state.currentSubmission) {
         this.checkLiked(this.state.currentSubmission.id);
@@ -96,26 +97,8 @@ class Index extends React.Component {
   }
 
   componentDidUpdate(prevProps) {
-    if (
-      this.props.location.pathname === "/" &&
-      prevProps.location.pathname !== "/" &&
-      this.state.currentSubmission
-    ) {
-      window.location = `#${this.state.currentSubmission.id}`;
-      return;
-    }
-    if (
-      this.props.location.pathname !== "/" &&
-      prevProps.location.pathname == "/"
-    ) {
-      this.pause();
-    }
-    if (
-      prevProps.location.hash === "" ||
-      prevProps.location.hash != this.props.location.hash
-    ) {
-      this.load();
-    }
+    // 由路由统一加载作品，后退时尊重用户选择的页面。
+    if (prevProps.location !== this.props.location) this.load();
   }
   togglePause() {
     window.paused = !this.state.paused;
@@ -139,20 +122,20 @@ class Index extends React.Component {
     if (window.confirm("确定清空画布吗？")) {
       // 防止开场动画将材料重新撒回刚清空的画布。
       window.stopboot = true;
-      if (!window.inkOffline) window.location = "#";
+      // 清空分享作品只影响这份临时画布，保留分享标记以隔离本地自动档。
       remember();
-      this.setState({ currentSubmission: null });
       reset();
       scheduleSave();
     }
   }
   menu() {
+    this.setState({ submissionMenuOpen: true, wasPaused: this.state.paused });
     this.pause();
-    this.setState({ submissionMenuOpen: true });
   }
 
   closeMenu() {
-    this.play();
+    // 发布结束后恢复打开菜单前的播放状态。
+    if (!this.state.wasPaused) this.play();
     this.setState({ submissionMenuOpen: false });
   }
   upload() {
@@ -191,11 +174,8 @@ class Index extends React.Component {
 
     let cellData = canvas.toDataURL("image/png");
 
-    this.pause();
-    this.setState({
-      data: { dataURL, cells: cellData },
-      submissionMenuOpen: true,
-    });
+    this.setState({ data: { dataURL, cells: cellData } });
+    this.menu();
   }
   rateLimited() {
     var postList = JSON.parse(localStorage.getItem("postList") || "[]");
@@ -259,7 +239,8 @@ class Index extends React.Component {
         })
       )
       .then((res) => {
-        if (!res.ok) {
+        // 服务端以 202 表示已存在，不能当作新发布或占用次数。
+        if (!res.ok || res.status === 202) {
           throw new Error(
             errorMessages[res.status] ||
               `上传失败（HTTP ${res.status}），请重试。`
@@ -270,8 +251,8 @@ class Index extends React.Component {
       .then((response) => {
         console.log("Success:", JSON.stringify(response));
         recordPost();
-        this.setState({ submissionMenuOpen: false, submitting: false });
-        this.play();
+        this.setState({ submitting: false });
+        if (this.state.submissionMenuOpen) this.closeMenu();
       })
       .catch((error) => {
         console.error("Error:", error);
@@ -326,90 +307,72 @@ class Index extends React.Component {
     scheduleSave();
   }
 
-  load() {
-    let { location } = this.props;
-    let id = location.hash.replace(/#/, "");
-    if (window.inkOffline || id === "") {
+  async load() {
+    const { location, history } = this.props;
+    if (window.inkOffline || this.loadLocation === location) return;
+    this.loadLocation = location;
+    if (location.pathname !== "/") {
+      this.pause();
       return;
     }
-    // 分享链接只接受原版 300 格作品，避免大地图把方形数据读错位。
-    if (this.state.mapWidth !== 300) changeWorld(300);
-
-    if (this.state.currentSubmission && this.state.currentSubmission.id == id) {
+    const id = location.hash.slice(1);
+    if (!id) {
+      // 直达分享链接也可能有本地进度。恢复完成前禁止把作品写进本地地图。
+      if (!this.state.restoringLocal) return;
+      const record = await lastWorld();
+      if (this.props.location !== location) return;
+      changeWorld(record?.width || 300, record);
+      this.setState({ restoringLocal: false });
       return;
     }
+    this.pause();
+    this.setState({ restoringLocal: true, currentSubmission: null });
+    try {
+      const response = await fetch(functions._url(`api/creations/${id}`));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!data?.id) throw new Error("submission not found");
+      if (this.props.location !== location) return;
+      const url = await storage
+        .refFromURL(
+          `gs://sandtable-8d0f7.appspot.com/creations/${data.id}.data.png`
+        )
+        .getDownloadURL();
+      if (this.props.location !== location) return;
+      const image = await fetch(url);
+      if (!image.ok) throw new Error(`HTTP ${image.status}`);
+      const img = new Image();
+      img.src = URL.createObjectURL(await image.blob());
+      try {
+        await img.decode();
+      } finally {
+        URL.revokeObjectURL(img.src);
+      }
 
-    fetch(functions._url(`api/creations/${id}`), {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        if (!data || !data.id) throw new Error("submission not found");
-        storage
-          .refFromURL(
-            `gs://sandtable-8d0f7.appspot.com/creations/${data.id}.data.png`
-          )
-          .getDownloadURL()
-          .then((dlurl) => {
-            fetch(dlurl, {
-              method: "GET",
-            })
-              .then((res) => res.blob())
-              .then((blob) => {
-                this.setState({ currentSubmission: { id, data } });
-                this.checkLiked(id);
-
-                var url = URL.createObjectURL(blob);
-                var img = new Image();
-                img.src = url;
-                img.onload = () => {
-                  var canvas = document.createElement("canvas");
-                  canvas.width = width;
-                  canvas.height = height;
-                  var ctx = canvas.getContext("2d");
-
-                  ctx.translate(canvas.width / 2, canvas.height / 2);
-                  ctx.rotate((-90 * Math.PI) / 180);
-                  ctx.scale(-1, 1.0);
-                  ctx.translate(-canvas.width / 2, -canvas.height / 2);
-
-                  ctx.drawImage(img, 0, 0);
-                  var imgData = ctx.getImageData(
-                    0,
-                    0,
-                    canvas.width,
-                    canvas.height
-                  );
-
-                  const cellsData = new Uint8Array(
-                    memory.buffer,
-                    universe.cells(),
-                    width * height * 4
-                  );
-
-                  reset();
-                  window.stopboot = true;
-
-                  for (var i = 0; i < width * height * 4; i++) {
-                    cellsData[i] = imgData.data[i];
-                  }
-                  remember(true);
-                  this.pause();
-                };
-              })
-              .catch((error) => console.error("Error:", error));
-          })
-          .catch((error) => console.error("Error:", error));
-      })
-      .catch((error) => {
-        console.error("Error:", error);
-      });
+      // 只接收当前页面的完整方形作品，迟到的下载不能覆盖新图。
+      if (this.props.location !== location) return;
+      if (img.naturalWidth !== 300 || img.naturalHeight !== 300)
+        throw new Error("invalid image size");
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 300;
+      const ctx = canvas.getContext("2d");
+      // 旧作品按行保存，读回时转为引擎使用的列顺序。
+      ctx.setTransform(0, 1, 1, 0, 0, 0);
+      ctx.drawImage(img, 0, 0);
+      const cells = ctx.getImageData(0, 0, 300, 300).data;
+      if (this.state.mapWidth !== 300) changeWorld(300);
+      window.stopboot = true;
+      reset();
+      new Uint8Array(memory.buffer, universe.cells(), cells.length).set(cells);
+      remember(true);
+      this.pause();
+      this.setState({ currentSubmission: { id, data } });
+      this.checkLiked(id);
+    } catch (error) {
+      if (this.props.location !== location) return;
+      window.alert("作品加载失败，将返回本地地图。");
+      history.replace("/");
+    }
   }
   incScore() {
     let { currentSubmission } = this.state;
@@ -470,10 +433,6 @@ class Index extends React.Component {
 
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
-    let hash =
-      currentSubmission && currentSubmission.id
-        ? `#${currentSubmission.id}`
-        : "";
     const { pixel, panel, mapWidth, switching } = this.state;
     const current = materials.find((item) => item.id === selectedElement);
     const community =
@@ -485,7 +444,8 @@ class Index extends React.Component {
       window.inkOffline ||
       (this.props.location.pathname === "/" &&
         !this.props.location.hash &&
-        !currentSubmission);
+        !currentSubmission &&
+        !this.state.restoringLocal);
     return (
       <React.Fragment>
         <header>
@@ -511,14 +471,16 @@ class Index extends React.Component {
             )}
             {community && (
               <>
-                <Link
-                  to={{ pathname: "/browse/", hash }}
-                  onClick={() => saveProgress()}
-                >
+                <Link to="/browse/" onClick={() => saveProgress()}>
                   画廊
                 </Link>
                 <button onClick={() => this.upload()}>发布</button>
               </>
+            )}
+            {!window.inkOffline && this.props.location.hash && (
+              <Link id="return-local" to="/" title="返回本地地图">
+                返回
+              </Link>
             )}
             {local && (
               <button

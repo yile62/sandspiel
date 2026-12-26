@@ -92,14 +92,6 @@ export function Post({
             pathname: "/",
             hash: `#${submission.id.slice(0, 20)}`,
           }}
-          onClick={() => {
-            window.UI.setState(
-              () => ({
-                currentSubmission: null,
-              }),
-              window.UI.load
-            );
-          }}
         >
           <img
             src={`${storageUrl}${submission.data.id}.png?alt=media`}

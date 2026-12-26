@@ -24,6 +24,8 @@ async function boot(width, height) {
   //     await sleep(2);
   //   }
   for (let x = 5; x <= width - 5; x += 10) {
+    // 暂停也要停下开场落沙和播种，清空或切图后则直接结束。
+    while (window.paused && !window.stopboot) await sleep(100);
     if (window.stopboot) return;
     window.u.paint(
       x,
@@ -40,6 +42,7 @@ async function boot(width, height) {
     await sleep(16);
   }
   for (let x = 40; x <= width - 40; x += 50 + Math.random() * 10) {
+    while (window.paused && !window.stopboot) await sleep(100);
     if (window.stopboot) return;
     window.u.paint(
       x,

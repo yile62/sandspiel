@@ -280,14 +280,15 @@ export function saveProgress(slot, expectedTime) {
     (!window.inkOffline &&
       (location.hash ||
         location.pathname !== "/" ||
-        state.currentSubmission))
+        state.currentSubmission ||
+        state.restoringLocal))
   )
     return;
   return writeWorld(
     universe,
     {
       paused:
-        state.panel
+        state.panel || state.submissionMenuOpen
           ? state.wasPaused
           : state.paused,
       pixel: state.pixel,
@@ -335,11 +336,12 @@ function canEditCanvas(event) {
     event.target.closest?.("input,textarea,select")
   )
     return false;
-  const { panel, submissionMenuOpen } =
+  const { panel, submissionMenuOpen, restoringLocal, currentSubmission } =
     window.UI.state;
   return (
     !panel &&
     !submissionMenuOpen &&
+    (!restoringLocal || currentSubmission) &&
     (window.inkOffline || location.pathname === "/")
   );
 }

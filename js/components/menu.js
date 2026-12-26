@@ -6,9 +6,17 @@ const Menu = ({ close, children }) => {
     <div className="menu-scrim">
       <div className={"menu"}>
         {children}
-        <Link to="/" className="x" onClick={close}>
-          <button aria-label="关闭" title="关闭">×</button>
-        </Link>
+        {close ? (
+          <button className="x" aria-label="关闭" title="关闭" onClick={close}>
+            ×
+          </button>
+        ) : (
+          <Link to="/" className="x">
+            <button aria-label="关闭" title="关闭">
+              ×
+            </button>
+          </Link>
+        )}
       </div>
     </div>
   );
