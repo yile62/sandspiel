@@ -26,17 +26,17 @@ class Submissions extends React.Component {
       this.props;
 
     if (submissions === null) {
-      return <div style={{ height: "90vh" }}>Loading Submissions...</div>;
+      return <div style={{ height: "90vh" }}>正在加载作品…</div>;
     }
     if (!Array.isArray(submissions)) {
       return (
         <div style={{ height: "90vh" }}>
-          Couldn't load submissions. Please try again later.
+          作品加载失败，请稍后重试。
         </div>
       );
     }
     if (submissions.length == 0) {
-      return <div style={{ height: "90vh" }}>Didn't find anything!</div>;
+      return <div style={{ height: "90vh" }}>未找到相关作品</div>;
     }
 
     return (
@@ -183,11 +183,11 @@ class Browse extends React.Component {
     // creations/:id/vote
     const { currentUser } = firebase.auth();
     if (!currentUser) {
-      window.alert("Please sign in to vote!");
+      window.alert("请先登录再点赞。");
       return;
     }
     if (!currentUser.emailVerified) {
-      window.alert(`Please verify your email ${currentUser.email} to vote!`);
+      window.alert(`请先验证邮箱 ${currentUser.email} 再点赞。`);
       return;
     }
     if (this.state.browseVotes[submission.id]) {
@@ -229,7 +229,7 @@ class Browse extends React.Component {
   report(id) {
     const { currentUser } = firebase.auth();
     if (!currentUser) {
-      window.alert("Please sign in to report posts!");
+      window.alert("请先登录再举报作品。");
       return;
     }
     currentUser
@@ -259,10 +259,10 @@ class Browse extends React.Component {
       <React.Fragment>
         <SignInScreen />
         <p style={{ gridColumn: "auto / span 2", margin: "8px", fontSize: 16 }}>
-          Check out ☞<br></br>
+          更多玩法<br></br>
           <a href="https://studio.sandspiel.club" target="_blank">
             {" "}
-            <b> SANDSPIEL STUDIO: Invent New Elements!</b>
+            <b>在 Sandspiel Studio 创造新元素</b>
           </a>
           <br></br>
           <a href="https://orb.farm" target="_blank">
@@ -273,23 +273,23 @@ class Browse extends React.Component {
           <br></br>
           <a href="https://www.youtube.com/watch?v=2qfjJ-0ZeVM" target="_blank">
             {" "}
-            "Top 9 ways to make Water"
+            《九种造水方法》
           </a>
         </p>
         <NavLink exact to="/browse/">
-          <button>New</button>
+          <button>最新</button>
         </NavLink>
         <NavLink to="/browse/top/day/">
-          <button>Day</button>
+          <button>日榜</button>
         </NavLink>
         <NavLink to="/browse/top/week/">
-          <button>Week</button>
+          <button>周榜</button>
         </NavLink>
         <NavLink to="/browse/top/month/">
-          <button>Month</button>
+          <button>月榜</button>
         </NavLink>
         <NavLink exact to="/browse/top/">
-          <button>Year </button>
+          <button>年榜</button>
         </NavLink>
         <span style={{ display: "inline-block" }}>
           <input
@@ -302,7 +302,7 @@ class Browse extends React.Component {
                 `/browse/search/?title=${encodeURIComponent(search)}`
               )
             }
-            placeholder="search"
+            placeholder="搜索作品"
           />
           {search && (
             <NavLink
@@ -311,7 +311,7 @@ class Browse extends React.Component {
                 search: `?title=${encodeURIComponent(search)}`,
               }}
             >
-              <button>Search</button>
+              <button>搜索</button>
             </NavLink>
           )}
         </span>

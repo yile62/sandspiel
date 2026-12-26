@@ -28,7 +28,7 @@ const HyperText = ({ text }) => {
               search: t.slice("https://sandspiel.club/browse/search/".length),
             }}
           >
-            [profile]
+            [作者主页]
           </Link>{" "}
         </React.Fragment>
       );

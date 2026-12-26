@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink } from "react-router-dom";
 
-import FirebaseAuth from "react-firebaseui/FirebaseAuth";
+import EmailAuth from "./emailAuth";
 
 class SignInScreen extends React.Component {
   // The component's Local state.
@@ -63,15 +63,15 @@ class SignInScreen extends React.Component {
         return (
           <span>
             <p>
-              Please{" "}
+              请先
               <button onClick={() => this.setState({ expanded: true })}>
-                Sign in
-              </button>{" "}
-              to vote!{" "}
+                登录
+              </button>
+              再点赞。
             </p>
             <span style={{ display: "none" }}>
               {/* gross hack for completing login */}
-              <FirebaseAuth
+              <EmailAuth
                 uiConfig={this.uiConfig}
                 FirebaseAuth={firebase.auth()}
               />
@@ -81,8 +81,8 @@ class SignInScreen extends React.Component {
       } else {
         return (
           <>
-            Sign-in to post and to vote!
-            <FirebaseAuth
+            登录后即可发布作品和点赞。
+            <EmailAuth
               uiConfig={this.uiConfig}
               firebaseAuth={firebase.auth()}
             />
@@ -102,19 +102,19 @@ class SignInScreen extends React.Component {
               search: `?user=${currentUser.uid}`,
             }}
           >
-            [Post History]
+            我的作品
           </NavLink>
           {!currentUser.emailVerified &&
-            `Please Verify your email ${currentUser.email} to vote!`}
+            `请先验证邮箱 ${currentUser.email} 再点赞。`}
           <button
             style={{ flexGrow: 0, margin: "0 10px" }}
             onClick={() => {
-              if (window.confirm("Sign out?")) {
+              if (window.confirm("确定退出登录吗？")) {
                 firebase.auth().signOut();
               }
             }}
           >
-            Sign-out
+            退出登录
           </button>
         </div>
       </div>

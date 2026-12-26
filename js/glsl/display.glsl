@@ -7,7 +7,7 @@ void main() {
   color *= 0.5;
   color = min(color, 0.9);
   color = vec3(1.0) - color;
-  color *= vec3(0.95, 0.9, 0.9);
+  color *= vec3(0.99, 0.98, 0.94);
   // color *= 0.5;
   gl_FragColor = vec4(color, 1.0);
 }

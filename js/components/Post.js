@@ -16,12 +16,12 @@ export function Post({
 }) {
   let [nextPost, setNextPost] = useState(null);
   let [childrenPosts, setChildrenPosts] = useState(null);
-  let displayTime = new Date(submission.data.timestamp).toLocaleDateString();
+  let displayTime = new Date(submission.data.timestamp).toLocaleDateString("zh-CN");
   let msAgo =
     new Date().getTime() - new Date(submission.data.timestamp).getTime();
 
   if (msAgo < 24 * 60 * 60 * 1000) {
-    displayTime = ago.format(submission.data.timestamp);
+    displayTime = ago.format(submission.data.timestamp, "zh_CN");
   }
 
   function fetchParent() {
@@ -101,12 +101,15 @@ export function Post({
             );
           }}
         >
-          <img src={`${storageUrl}${submission.data.id}.png?alt=media`} />
+          <img
+            src={`${storageUrl}${submission.data.id}.png?alt=media`}
+            alt={submission.data.title || "查看作品"}
+          />
         </Link>
         <div style={{ width: "50%" }}>
           {hasParent && !redundent_parent_id && (
             <button
-              title="parent post"
+              title="查看原作"
               className={classnames("parent", { active: nextPost })}
               onClick={fetchParent}
             >
@@ -130,7 +133,7 @@ export function Post({
 
             <button
               className={classnames("heart", { liked })}
-              title={liked ? "You liked this" : "Like"}
+              title={liked ? "已点赞" : "点赞"}
               onClick={() => voteFromBrowse(submission)}
             >
               {score}
@@ -140,7 +143,7 @@ export function Post({
 
           <button
             className="report"
-            title="report"
+            title="举报"
             onClick={() => report(submission.id)}
           >
             !
@@ -148,7 +151,7 @@ export function Post({
           {submission.data.children > (redundent_child_id ? 1 : 0) && (
             <button
               className={classnames("children", { active: childrenPosts })}
-              title="show children"
+              title="查看衍生作品"
               onClick={fetchChildren}
             >
               {submission.data.children}↓

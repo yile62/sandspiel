@@ -1,114 +1,66 @@
 import React from "react";
+import { materials, MaterialIcon } from "./materials";
 
-const Info = () => {
-  return (
-    <div className="Info">
-      <h1>Sandspiel </h1>
-      <p>
-        Created by <a href="https://maxbittker.com">max bittker</a>
-      </p>
-      <hr />
-      <br />
-      <p>
-        <a href="https://apps.apple.com/app/id6757886943" target="_blank">
-          <img
-            src="/assets/App_Store_Badge.svg.png"
-            alt="Download on the App Store"
-            className="app-store-badge"
-          />
-        </a>
-      </p>
-      <p>
-        See also:{" "}
-        <a href="https://studio.sandspiel.club/" target="_blank">
-          Sandspiel Studio
-        </a>{" "}
-        and{" "}
-        <a href="https://orb.farm" target="_blank">
-          orb.farm
-        </a>
-        <img src="https://orb.farm/assets/favicon.ico" className="link-icon" />
-      </p>
-      <br />
-      <p>
-        Welcome, and thanks for coming by! I hope that you enjoy exploring this
-        small game, and it brings you some calm.{" "}
-      </p>
-      <p>
-        Growing up, "falling sand" games like this one provided me hours of
-        entertainment and imagination. I want to particularly thank ha55ii's{" "}
-        <a href="https://dan-ball.jp/en/javagame/dust/">Powder Game</a> as the
-        primary inspiration for sandspiel.
-      </p>
-      <br />
-      <p>
-        If you want to read more the inspiration, architecture, and history of
-        the game, I wrote a blog post (it gets technical in the middle):&nbsp;
-        <a href="https://maxbittker.com/making-sandspiel">Making Sandspiel</a>
-      </p>
-      <br />
-      <p>
-        If you'd like, you can view the{" "}
-        <a href="https://github.com/maxbittker/sandspiel">source code</a> or{" "}
-        <a href="https://github.com/maxbittker/sandspiel/issues">report bugs</a>{" "}
-        on github or feel free to reach out on twitter and I'll try to answer!
-      </p>
-      <br />
-      <p>
-        Lastly, I want to say that if you enjoy this game or share your artwork
-        on it, your opinion is important to me and I want to do my best to
-        ensure sandspiel is a friendly and kind place to play, without bullying,
-        racism, transphobia, homophobia, or any other forms of bigotry. If something is wrong or there's some way I can
-        help, feel free to contact me at <a href="mailto:maxbittker@gmail.com">maxbittker@gmail.com</a> or <a href="https://twitter.com/maxbittker">@maxbittker on twitter.</a>
-      </p>
-      <br />
-      <hr />
-      <br />
-      <h2>Element Information:</h2>
-      <h4>Wall </h4>
-      Indestructible.
-      <h4>Sand </h4>
-      Sinks in water.
-      <h4>Water </h4>
-      Puts out fire.
-      <h4>Stone </h4>
-      Forms arches, turns into sand under pressure.
-      <h4>Ice </h4>
-      Freezes Water, slippery!
-      <h4>Gas </h4>
-      Highly Flammable!
-      <h4>Cloner </h4>
-      Copies the first element it touches. 
-      <h4>Mite </h4>
-      Eats wood and plant, but loves dust! Slides on ice..
-      <h4>Wood </h4>
-      Sturdy, but biodegradable.
-      <h4>Plant </h4>
-      Thrives in wet enviroments.
-      <h4>Fungus </h4>
-      Spreads over everything.
-      <h4>Seed </h4>
-      Grows on sand, plant, and fungus.
-      <h4>Fire </h4>
-      Hot!
-      <h4>Lava </h4>
-      Flammable and heavy.
-      <h4>Acid </h4>
-      Corrodes other elements.
-      <h4>Dust </h4>
-      Pretty, but dangerously explosive.
-      <h4>Oil </h4>
-      Produces smoke when set on fire.
-      <h4>Rocket </h4>
-      Explodes into copies of the first element it touches.
-      <h4>Empty </h4>
-      Erases.
-      <hr />
-      <hr />
-      <hr />
-      <hr />
-    </div>
-  );
-};
+const Info = ({ book = false, select }) => (
+  <div className="Info">
+    {book ? (
+      <>
+        <h2>元素图鉴</h2>
+        {materials.map((item) => (
+          <button className="record" key={item.id} onClick={() => select(item)}>
+            <MaterialIcon item={item} />
+            <strong>{item.name}</strong>
+            <span>{item.tip}</span>
+          </button>
+        ))}
+      </>
+    ) : (
+      <>
+        <h2>墨里流沙</h2>
+        <p>
+          选一种元素和笔触大小，在画布上按住或拖动。暂停后也能画，点「继续」就能看到变化。
+        </p>
+        <h3>缩放画布</h3>
+        <p>
+          点「放大」看细节，点百分比恢复全景。放大后点「移动」拖动画布，再点「绘制」继续落笔。保存时会保留整幅画。
+        </p>
+        <h3>试试这三笔</h3>
+        <p>
+          画一段弯曲的石墙，兜住清水。在水里撒一把细沙，看它慢慢沉底。最后点一点岩浆，看水遇热后留下什么。
+        </p>
+        <p>
+          想种花，可以在干燥的沙丘上撒几粒种子。用风划过花丛，或者换橡皮擦去一部分。
+        </p>
+        <h3>保存与对比</h3>
+        <p>
+          点「对比像素」可在同一幅作品上切换画风。保存会导出当前画面的 PNG
+          图片。
+        </p>
+        <hr />
+        <p>
+          基于 Max Bittker 的{" "}
+          <a
+            href="https://github.com/MaxBittker/sandspiel"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Sandspiel
+          </a>{" "}
+          改编，沿用 MIT 许可。流体模拟源自 Pavel Dobryakov 的工作。
+        </p>
+        <p>
+          原作灵感来自{" "}
+          <a href="https://dan-ball.jp/en/javagame/dust/">Powder Game</a>。了解
+          <a href="https://maxbittker.com/making-sandspiel">原作开发过程</a>或
+          <a href="https://github.com/MaxBittker/sandspiel/issues">
+            反馈原版问题
+          </a>
+          。
+        </p>
+        <p>请尊重其他创作者，拒绝欺凌和歧视。</p>
+      </>
+    )}
+  </div>
+);
 
 export default Info;

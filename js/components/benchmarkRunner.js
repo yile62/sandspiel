@@ -4,7 +4,7 @@ import { runBenchmark } from "../benchmark";
 class BenchmarkRunner extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { lines: ["TESTING:"], show: true };
+    this.state = { lines: ["性能测试"], show: true };
   }
   componentDidMount() {
     this.run();
@@ -34,11 +34,10 @@ class BenchmarkRunner extends React.Component {
               this.run();
             }}
           >
-            {" "}
-            re-run
+            重新测试
           </button>
           {"    "}
-          <button onClick={() => this.setState({ show: false })}> close</button>
+          <button onClick={() => this.setState({ show: false })}>关闭</button>
         </span>
       </div>
     );

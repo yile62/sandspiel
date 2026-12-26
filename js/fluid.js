@@ -23,6 +23,7 @@
 import * as dat from "dat.gui";
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
 import { compileShaders } from "./fluidShaders";
+import { inViewport } from "./components/viewport";
 const memory = wasm.memory;
 const canvas = document.getElementById("fluid-canvas");
 const sandCanvas = document.getElementById("sand-canvas");
@@ -84,7 +85,8 @@ function startFluid({ universe }) {
       depth: false,
       stencil: false,
       antialias: false,
-      preserveDrawingBuffer: false,
+      // 保存画作时需合成上一帧的烟雾和纸色，避免读到黑底。
+      preserveDrawingBuffer: true,
     };
 
     let gl = canvas.getContext("webgl2", params);
@@ -920,14 +922,9 @@ function startFluid({ universe }) {
 
   let resize = () => {
     boundingRect = sandCanvas.getBoundingClientRect();
-    scaleX =
-      sandCanvas.width /
-      Math.ceil(window.devicePixelRatio) /
-      boundingRect.width;
-    scaleY =
-      sandCanvas.height /
-      Math.ceil(window.devicePixelRatio) /
-      boundingRect.height;
+    // 风场和落笔统一映射到模拟网格，与显示像素密度无关。
+    scaleX = universe.width() / boundingRect.width;
+    scaleY = universe.height() / boundingRect.height;
   };
   resize();
   window.addEventListener("resize", resize);
@@ -954,7 +951,7 @@ function startFluid({ universe }) {
       const touches = e.targetTouches;
       for (let i = 0; i < touches.length; i++) {
         let pointer = pointers[i];
-        pointer.moved = pointer.down;
+        pointer.moved = pointer.down && inViewport(touches[i]);
 
         const canvasLeft = (touches[i].clientX - boundingRect.left) * scaleX;
         const canvasTop = (touches[i].clientY - boundingRect.top) * scaleY;
@@ -968,12 +965,17 @@ function startFluid({ universe }) {
     false
   );
 
-  sandCanvas.addEventListener("mousedown", () => {
+  sandCanvas.addEventListener("mousedown", (e) => {
+    resize();
+    // 缩放或移动后，风的起点也要按当前画布位置换算。
+    pointers[0].x = (e.clientX - boundingRect.left) * scaleX;
+    pointers[0].y = (e.clientY - boundingRect.top) * scaleY;
     pointers[0].down = true;
     pointers[0].color = fluidColor;
   });
 
   sandCanvas.addEventListener("touchstart", (e) => {
+    resize();
     if (e.cancelable) {
       e.preventDefault();
     }

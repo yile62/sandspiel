@@ -1,102 +1,106 @@
 const reglBuilder = require("regl");
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
-import { Species } from "../crate/pkg/sandtable";
-import { Universe } from "../crate/pkg";
-const memory = wasm.memory;
 
-let fsh = require("./glsl/sand.glsl");
-let vsh = require("./glsl/sandVertex.glsl");
+const vertex = require("./glsl/sandVertex.glsl");
+const pixels = require("./glsl/sand.glsl");
+const pigment = require("./glsl/pigment.glsl");
+const ink = require("./glsl/ink.glsl");
 
 let startWebGL = ({ canvas, universe, isSnapshot = false }) => {
   const regl = reglBuilder({
     canvas,
     attributes: { preserveDrawingBuffer: isSnapshot },
   });
-  // const lastFrame = regl.texture();
   const width = universe.width();
   const height = universe.height();
-  let cell_pointer = universe.cells();
-  let cells = new Uint8Array(memory.buffer, cell_pointer, width * height * 4);
-  const dataTexture = regl.texture({ width, height, data: cells });
+  const data = regl.texture({ width, height });
+  const sheet = regl.framebuffer({
+    color: regl.texture({ width, height, min: "linear", mag: "linear" }),
+    depthStencil: false,
+  });
 
-  let drawSand = regl({
-    frag: fsh,
-    uniforms: {
-      t: ({ tick }) => tick,
-      data: () => {
-        // if (cell_pointer != universe.cells()) {
-        //   console.log(cell_pointer);
-        // }
-        cell_pointer = universe.cells();
-        cells = new Uint8Array(memory.buffer, cell_pointer, width * height * 4);
-        // }
-
-        return dataTexture({ width, height, data: cells });
-      },
-      resolution: ({ viewportWidth, viewportHeight }) => [
-        viewportWidth,
-        viewportHeight,
-      ],
-      dpi: window.devicePixelRatio * 2,
-      isSnapshot,
-      // backBuffer: lastFrame
-    },
-
-    vert: vsh,
+  // 固定纸纹，暂停和保存时墨迹不会随帧数闪动。
+  const grain = new Uint8Array(256 * 256 * 4);
+  let seed = 21;
+  for (let i = 0; i < grain.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    grain[i] = seed >>> 24;
+  }
+  const paper = regl.texture({
+    width: 256,
+    height: 256,
+    data: grain,
+    wrap: "repeat",
+    min: "linear",
+    mag: "linear",
+  });
+  const triangle = {
+    vert: vertex,
     attributes: {
-      // Full screen triangle
       position: [
         [-1, 4],
         [-1, -1],
         [4, -1],
       ],
     },
-    // Our triangle has 3 vertices
     count: 3,
+  };
+  let frame = 0;
+  const drawPixels = regl({
+    ...triangle,
+    frag: pixels,
+    uniforms: {
+      t: () => frame,
+      data,
+      resolution: [canvas.width, canvas.height],
+      dpi: window.devicePixelRatio * 2,
+      isSnapshot,
+    },
+  });
+  const layColor = regl({
+    ...triangle,
+    frag: pigment,
+    framebuffer: sheet,
+    uniforms: { data, paper, t: () => frame },
+  });
+  const drawInk = regl({
+    ...triangle,
+    frag: ink,
+    uniforms: {
+      sheet: sheet.color[0],
+      data,
+      paper,
+      grid: [width, height],
+      isSnapshot,
+    },
   });
 
+  // 两种画风读取同一份模拟结果，只对颜色做插值，不能混合材料编号。
   return () => {
     regl.poll();
-    drawSand();
+    if (!window.paused) frame++;
+    const cells = new Uint8Array(
+      wasm.memory.buffer,
+      universe.cells(),
+      width * height * 4
+    );
+    data.subimage(cells);
+    if (window.UI?.state.pixel) {
+      drawPixels();
+    } else {
+      layColor();
+      drawInk();
+    }
   };
 };
 
 let snapshot = (universe) => {
-  let canvas = document.createElement("canvas");
+  const canvas = document.createElement("canvas");
   canvas.width = universe.width() / 2;
   canvas.height = universe.height() / 2;
-  let render = startWebGL({ universe, canvas, isSnapshot: true });
+  const render = startWebGL({ universe, canvas, isSnapshot: true });
   render();
-
   return canvas.toDataURL("image/png");
 };
 
-let pallette = () => {
-  let canvas = document.createElement("canvas");
-
-  let species = Object.values(Species).filter((x) => Number.isInteger(x));
-  let range = Math.max(...species) + 1;
-  let universe = Universe.new(range, 1);
-  canvas.width = 3;
-  canvas.height = range;
-  universe.reset();
-
-  species.forEach((id) => universe.paint(id, 0, 1, id));
-
-  let render = startWebGL({ universe, canvas, isSnapshot: true });
-  render();
-  let ctx = canvas.getContext("webgl");
-  let data = new Uint8Array(range * 4);
-  ctx.readPixels(0, 0, 1, range, ctx.RGBA, ctx.UNSIGNED_BYTE, data);
-  let colors = {};
-  species.forEach((id) => {
-    let index = (range - 1 - id) * 4;
-    let color = `rgba(${data[index]},${data[index + 1]}, ${
-      data[index + 2]
-    }, 0.25)`;
-    colors[id] = color;
-  });
-  return colors;
-};
-
-export { startWebGL, snapshot, pallette };
+export { startWebGL, snapshot };

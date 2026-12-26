@@ -1,8 +1,8 @@
 import * as Sentry from "@sentry/browser";
 import { Integrations } from "@sentry/tracing";
 import { Wasm as WasmIntegration } from "@sentry/wasm";
-import { boot } from "./boot";
-if (!window.location.host.startsWith("localhost")) {
+import { boot, paintExample } from "./boot";
+if (!window.inkOffline && !window.location.host.startsWith("localhost")) {
   Sentry.init({
     dsn: "https://4bf8c3ab764f40569d573fc4021efe40@o40136.ingest.sentry.io/1331284",
 
@@ -25,7 +25,7 @@ import { fps } from "./fps";
 import {} from "./paint";
 import {} from "./app";
 import { startFluid } from "./fluid";
-import {} from "./layout";
+
 
 const isBench = window.location.pathname === "/bench";
 if (window.safari) {
@@ -57,7 +57,7 @@ if (mobileAndTabletcheck()) {
   };
 }
 
-if ("serviceWorker" in navigator) {
+if (!window.inkOffline && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/service-worker.js")
@@ -77,18 +77,9 @@ const universe = isBench ? window.u : Universe.new(n, n);
 let width = n;
 let height = n;
 const canvas = document.getElementById("sand-canvas");
-const canvas2 = document.getElementById("fluid-canvas");
 
-canvas.height = n * Math.ceil(window.devicePixelRatio);
-canvas.width = n * Math.ceil(window.devicePixelRatio);
-
-document.getElementById("background").addEventListener("touchmove", (e) => {
-  if (!window.paused) {
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-  }
-});
+// 模拟仍是 300 格，单独提高绘制精度，避免手机高倍屏重复放大。
+canvas.height = canvas.width = n * 3;
 
 let fluid;
 let drawSand;
@@ -113,21 +104,26 @@ renderLoop();
 window.u = universe;
 
 if (!isBench) {
-  boot(width, height);
+  // 离线包从可编辑的画例开始，在线版保留原有开场及作品加载流程。
+  if (window.inkOffline) {
+    paintExample(universe);
+  } else {
+    boot(width, height);
+  }
 }
 
-function reset() {
+function reset(clearCells = true) {
   fluid.reset();
   fluid.update();
   fluid.reset();
   fluid.update();
 
-  universe.reset();
+  if (clearCells) universe.reset();
 }
 
 document.addEventListener("keydown", function (event) {
   if ((event.ctrlKey || event.metaKey) && event.key === "z") {
-    reset();
+    reset(false);
     universe.pop_undo();
   }
 });
@@ -140,5 +136,7 @@ document.addEventListener("paste", function (event) {
   }
 });
 
-(adsbygoogle = window.adsbygoogle || []).push({});
-export { canvas, width, height, universe, reset };
+if (!window.inkOffline) {
+  (window.adsbygoogle = window.adsbygoogle || []).push({});
+}
+export { canvas, width, height, universe, reset, drawSand };

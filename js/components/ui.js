@@ -6,57 +6,20 @@ import * as wasm from "../../crate/pkg/sandtable_bg.wasm";
 import { Species } from "../../crate/pkg/sandtable";
 const memory = wasm.memory;
 
-import { height, universe, width, reset } from "../index.js";
-import { snapshot, pallette } from "../render.js";
+import { height, universe, width, reset, drawSand } from "../index.js";
+import { snapshot } from "../render.js";
 import { functions, storage } from "../api.js";
 import SignInButton from "./signinButton.js";
 import { svgToImageData, rgbaToSpecies } from "../convertSVG";
 import { fetchVotedIds } from "../votes.js";
 
 import Menu from "./menu";
+import Info from "./info";
+import { paintExample } from "../boot";
+import { materials } from "./materials";
+import Viewport from "./viewport";
 
 window.species = Species;
-let pallette_data = pallette();
-
-const ElementButton = (name, selectedElement, setElement) => {
-  let elementID = Species[name];
-
-  let color = pallette_data[elementID];
-  let selected = elementID == selectedElement;
-
-  let background = "inherit";
-  if (elementID == 14) {
-    background = `linear-gradient(45deg, 
-    rgba(202, 121, 125, 0.25), 
-    rgba(169, 120, 200, 0.25), 
-    rgba(117, 118, 195, 0.25), 
-    rgba(117, 196, 193, 0.25), 
-    rgba(122, 203, 168, 0.25), 
-    rgba(185, 195, 117, 0.25), 
-    rgba(204, 186, 122, 0.25))`;
-    if (selected) {
-      background = background.replace(/0.25/g, "1.0");
-    }
-  }
-  return (
-    <button
-      className={selected ? "selected" : ""}
-      key={name}
-      onClick={() => {
-        setElement(elementID);
-      }}
-      style={{
-        background,
-        backgroundColor: selected ? color.replace("0.25", "1.5") : color,
-      }}
-    >
-      {"  "}
-      {name}
-      {"  "}
-    </button>
-  );
-};
-
 let sizeMap = [1, 3, 7, 19, 39];
 
 class Index extends React.Component {
@@ -67,6 +30,8 @@ class Index extends React.Component {
       submissionMenuOpen: false,
       paused: false,
       submitting: false,
+      panel: null,
+      pixel: false,
       size: 2,
       dataURL: {},
       currentSubmission: null,
@@ -85,6 +50,7 @@ class Index extends React.Component {
   }
 
   componentDidMount() {
+    if (window.inkOffline) return;
     this.unregisterAuthObserver = firebase.auth().onAuthStateChanged((user) => {
       if (user && this.state.currentSubmission) {
         this.checkLiked(this.state.currentSubmission.id);
@@ -152,9 +118,12 @@ class Index extends React.Component {
     });
   }
   reset() {
-    if (window.confirm("Are you sure you want to reset?")) {
+    if (window.confirm("确定清空画布吗？")) {
       this.play();
-      window.location = "#";
+      // 防止开场动画将材料重新撒回刚清空的画布。
+      window.stopboot = true;
+      if (!window.inkOffline) window.location = "#";
+      universe.push_undo();
       this.setState({ currentSubmission: null });
       reset();
     }
@@ -226,7 +195,7 @@ class Index extends React.Component {
     let { dataURL, cells } = data;
     let { currentUser } = firebase.auth();
     if (!currentUser) {
-      window.alert("Please sign in to post!");
+      window.alert("请先登录再发布作品。");
       return;
     }
     title = title.replace(
@@ -249,13 +218,13 @@ class Index extends React.Component {
     };
 
     const errorMessages = {
-      202: "This exact creation has already been posted.",
-      301: "Please verify your email address before posting.",
-      302: "Too many posts from your network today. Try again later.",
-      400: "This creation couldn't be validated. Try uploading again.",
-      401: "Your account has been banned from posting.",
-      418: "That title isn't allowed. Please choose another.",
-      429: "You're posting too fast. Wait a few minutes and try again.",
+      202: "这幅作品已经发布过了。",
+      301: "请先验证邮箱再发布。",
+      302: "当前网络今天发布的作品过多，请稍后再试。",
+      400: "作品校验失败，请重新上传。",
+      401: "此账号已被禁止发布作品。",
+      418: "请更换作品标题。",
+      429: "发布过于频繁，请过几分钟再试。",
     };
 
     this.setState({ submitting: true });
@@ -275,7 +244,7 @@ class Index extends React.Component {
         if (!res.ok) {
           throw new Error(
             errorMessages[res.status] ||
-              `Upload failed (HTTP ${res.status}). Please try again.`
+              `上传失败（HTTP ${res.status}），请重试。`
           );
         }
         return res.json();
@@ -288,7 +257,7 @@ class Index extends React.Component {
       })
       .catch((error) => {
         console.error("Error:", error);
-        window.alert(error.message || "Upload failed. Please try again.");
+        window.alert(error.message || "上传失败，请重试。");
         this.setState({ submitting: false });
       });
   }
@@ -326,7 +295,7 @@ class Index extends React.Component {
   load() {
     let { location } = this.props;
     let id = location.hash.replace(/#/, "");
-    if (id === "") {
+    if (window.inkOffline || id === "") {
       return;
     }
 
@@ -413,11 +382,11 @@ class Index extends React.Component {
     let { id } = currentSubmission;
     const { currentUser } = firebase.auth();
     if (!currentUser) {
-      window.alert("Please sign in to vote!");
+      window.alert("请先登录再点赞。");
       return;
     }
     if (!currentUser.emailVerified) {
-      window.alert(`Please verify your email ${currentUser.email} to vote!`);
+      window.alert(`请先验证邮箱 ${currentUser.email} 再点赞。`);
       return;
     }
     // creations/:id/vote
@@ -437,7 +406,10 @@ class Index extends React.Component {
           // already voted: just reflect that
           if (this.state.currentSubmission?.id === id) {
             this.setState({
-              currentSubmission: { ...this.state.currentSubmission, liked: true },
+              currentSubmission: {
+                ...this.state.currentSubmission,
+                liked: true,
+              },
             });
           }
           return null;
@@ -467,101 +439,155 @@ class Index extends React.Component {
       currentSubmission && currentSubmission.id
         ? `#${currentSubmission.id}`
         : "";
+    const { pixel, panel } = this.state;
+    const current = materials.find((item) => item.id === selectedElement);
+    const community =
+      !window.inkOffline && !window.location.pathname.includes("school");
     return (
       <React.Fragment>
-        <button
-          onClick={() => this.togglePause()}
-          className={paused ? "selected" : ""}
-        >
-          {paused ? (
-            <svg height="20" width="20" id="d" viewBox="0 0 300 300">
-              <polygon id="play" points="0,0 , 300,150 0,300" />
-            </svg>
-          ) : (
-            <svg height="20" width="20" id="d" viewBox="0 0 300 300">
-              <polygon id="bar2" points="0,0 110,0 110,300 0,300" />
-              <polygon id="bar1" points="190,0 300,0 300,300 190,300" />
-            </svg>
-          )}
-        </button>
+        <header>
+          <div className="title">
+            <h1>墨里流沙</h1>
+            <span className="seal">沙盘</span>
+          </div>
 
-        {!window.location.pathname.includes("school") && (
-          <>
-            <button onClick={() => this.upload()}>Upload</button>
-            <Link
-              to={{
-                pathname: "/browse/",
-                hash,
-              }}
-            >
-              <button>Browse</button>
-            </Link>
-          </>
-        )}
-
-        <button onClick={() => this.reset()}>Reset</button>
-        <Link
-          to={{
-            pathname: "/info/",
-            hash,
-          }}
-        >
-          <button>Info</button>
-        </Link>
-
-        {/* {paused && <button onClick={() => universe.tick()}>Tick</button>} */}
-        <span className="sizes">
-          {sizeMap.map((v, i) => (
-            <button
-              key={i}
-              className={i == size ? "selected" : ""}
-              onClick={(e) => this.setSize(e, i)}
-              style={{ padding: "0px" }}
-            >
-              <svg height="23" width="23" id="d" viewBox="0 0 100 100">
-                <circle cx="50" cy="50" r={3 + v} />
-              </svg>
+          <nav>
+            {window.inkOffline && (
+              <button
+                id="example"
+                onClick={() => {
+                  universe.push_undo();
+                  reset();
+                  paintExample(universe);
+                  this.play();
+                }}
+              >
+                画例
+              </button>
+            )}
+            {community && (
+              <>
+                <Link to={{ pathname: "/browse/", hash }}>画廊</Link>
+                <button onClick={() => this.upload()}>发布</button>
+              </>
+            )}
+            <button id="save" onClick={() => this.showPanel("save")}>
+              保存
             </button>
-          ))}
-        </span>
-        <button
-          onClick={() => {
-            reset();
-            universe.pop_undo();
-          }}
-          style={{ fontSize: 35 }}
-        >
-          ↜
-        </button>
-        <button
-          className={-1 == selectedElement ? "selected" : ""}
-          key={name}
-          onClick={() => {
-            this.setState({ selectedElement: -1 });
-          }}
-        >
-          Wind
-        </button>
-        {Object.keys(Species)
-          .filter((x) => !Number.isInteger(Number.parseInt(x)))
-          .map((n) =>
-            ElementButton(n, selectedElement, (id) =>
-              this.setState({ selectedElement: id })
-            )
-          )}
-        {/* <span className="promo">
-          *new*{" "}
-          <a href="https://orb.farm" target="_blank">
-            orb.farm
-          </a>
-        </span> */}
+            <button id="help" onClick={() => this.showPanel("help")}>
+              玩法
+            </button>
+          </nav>
+        </header>
+        <div className="bar">
+          <button
+            id="pause"
+            aria-pressed={paused}
+            onClick={() => this.togglePause()}
+          >
+            {paused ? "继续" : "暂停"}
+          </button>
+          <button
+            id="undo"
+            onClick={() => {
+              // 仅重置风场，撤销栈为空时保留当前画面。
+              reset(false);
+              universe.pop_undo();
+            }}
+          >
+            撤销
+          </button>
+          <button id="clear" onClick={() => this.reset()}>
+            清空
+          </button>
+        </div>
+        <Viewport />
+        <aside>
+          <div className="heading">
+            <h2>元素</h2>
+            <button
+              id="scene"
+              aria-pressed={pixel}
+              onClick={() => this.setState({ pixel: !pixel })}
+            >
+              {pixel ? "回到水墨" : "对比像素"}
+            </button>
+
+            <button id="book" onClick={() => this.showPanel("book")}>
+              元素图鉴
+            </button>
+          </div>
+          <div className="palette">
+            {materials.map((item) => (
+              <button
+                className="mat"
+                key={item.id}
+                aria-pressed={item === current}
+                style={{ "--paint": item.color }}
+                onClick={() => this.setState({ selectedElement: item.id })}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <div className="brush">
+            <h2>笔触</h2>
+            <div className="sizes">
+              {sizeMap.map((v, i) => (
+                <button
+                  key={v}
+                  aria-label={["极细", "细", "中", "粗", "极粗"][i] + "笔触"}
+                  aria-pressed={size === i}
+                  onClick={(e) => this.setSize(e, i)}
+                >
+                  <i style={{ width: [4, 7, 12, 17, 23][i] }} />
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="hint" role="status">
+            <div>
+              <strong>{current.name}</strong>
+              <p>{current.tip}</p>
+            </div>
+          </div>
+        </aside>
+        {panel && (
+          <div className="menu-scrim">
+            <div className="menu manual" role="dialog" aria-modal="true">
+              <button
+                className="x"
+                aria-label="关闭"
+                onClick={() => this.hidePanel()}
+              >
+                ×
+              </button>
+              {panel === "save" ? (
+                <>
+                  <h2>保存画作</h2>
+                  <p>长按图片保存到相册，或下载到本机。</p>
+                  <img src={this.state.preview} alt="当前画作" />
+                  <a download="墨里流沙.png" href={this.state.preview}>
+                    下载图片
+                  </a>
+                </>
+              ) : (
+                <Info
+                  book={panel === "book"}
+                  select={(item) => {
+                    this.setState({ selectedElement: item.id });
+                    this.hidePanel();
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        )}
         {this.state.currentSubmission && (
           <div className="submission-title">
             <button
               onClick={() => this.incScore()}
-              title={
-                this.state.currentSubmission.liked ? "You liked this" : "Like"
-              }
+              title={this.state.currentSubmission.liked ? "已点赞" : "点赞"}
             >
               {this.state.currentSubmission.liked ? "🖤" : "+♡"}
               {this.state.currentSubmission.data.score}{" "}
@@ -572,24 +598,25 @@ class Index extends React.Component {
 
         {this.state.submissionMenuOpen && (
           <Menu close={() => this.closeMenu()}>
-            <h4>Share your creation with the people! (try using #hashtags)</h4>
-            <p>
-              Please be nice. Users who post hateful or sexually explicit
-              content will be banned.
-            </p>
-            <img src={this.state.data.dataURL} className="submissionImg" />
+            <h4>发布作品，可在标题中添加 #标签</h4>
+            <p>请友善交流。发布仇恨或色情内容将被封禁。</p>
+            <img
+              src={this.state.data.dataURL}
+              className="submissionImg"
+              alt="作品预览"
+            />
             <SignInButton>
               <div style={{ display: "flex" }}>
                 <input
-                  maxlength="200"
-                  placeholder="Title"
+                  maxLength="200"
+                  placeholder="作品标题"
                   onChange={(e) => this.setState({ title: e.target.value })}
                 />
                 <button
                   disabled={this.state.submitting || this.rateLimited()}
                   onClick={() => this.submit()}
                 >
-                  Submit
+                  发布
                 </button>
               </div>
             </SignInButton>
@@ -597,6 +624,36 @@ class Index extends React.Component {
         )}
       </React.Fragment>
     );
+  }
+  // 预览沿用当前帧，避免切换画风或保存时重新模拟。
+  showPanel(panel) {
+    const wasPaused = this.state.paused;
+    this.pause();
+    let preview = null;
+    if (panel === "save") {
+      drawSand();
+      const image = document.createElement("canvas");
+      const sand = document.getElementById("sand-canvas");
+      image.width = image.height = sand.width;
+      const context = image.getContext("2d");
+      context.fillStyle = "#fcfaf0";
+      context.fillRect(0, 0, image.width, image.height);
+      context.drawImage(
+        document.getElementById("fluid-canvas"),
+        0,
+        0,
+        image.width,
+        image.height
+      );
+      context.drawImage(sand, 0, 0);
+      preview = image.toDataURL();
+    }
+    this.setState({ panel, wasPaused, preview });
+  }
+
+  hidePanel() {
+    if (!this.state.wasPaused) this.play();
+    this.setState({ panel: null, preview: null });
   }
 }
 

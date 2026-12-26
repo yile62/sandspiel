@@ -26,11 +26,11 @@ class Submissions extends React.Component {
     let { submissions, voteFromBrowse, browseVotes, judge, banIP } = this.props;
 
     if (!submissions) {
-      return <div style={{ height: "90vh" }}>Loading Submissions...</div>;
+      return <div style={{ height: "90vh" }}>正在加载举报…</div>;
     }
     if (submissions.length == 0) {
       return (
-        <div style={{ height: "90vh" }}>No actionable reports! Thanks ♡♡♡</div>
+        <div style={{ height: "90vh" }}>没有待处理的举报，辛苦了！</div>
       );
     }
 
@@ -39,13 +39,13 @@ class Submissions extends React.Component {
         {submissions.map((submission) => {
           let displayTime = new Date(
             submission.data.timestamp
-          ).toLocaleDateString();
+          ).toLocaleDateString("zh-CN");
           let msAgo =
             new Date().getTime() -
             new Date(submission.data.timestamp).getTime();
 
           if (msAgo < 24 * 60 * 60 * 1000) {
-            displayTime = ago.format(submission.data.timestamp);
+            displayTime = ago.format(submission.data.timestamp, "zh_CN");
           }
           return (
             <div key={submission.id} className="submission">
@@ -89,41 +89,41 @@ class Submissions extends React.Component {
                     search: `?user=${submission.data.user_id}`,
                   }}
                 >
-                  웃
+                  作者
                 </NavLink>
 
                 <h4>{displayTime}</h4>
                 <h3 style={{ flexGrow: 1 }}>
-                  {submission.data.reports} reports
+                  收到 {submission.data.reports} 次举报
                 </h3>
                 <div className="adminButtons">
                   <button
                     className="IPBAN"
-                    title="ban IP and user"
+                    title="封禁该 IP 和用户"
                     onClick={() => banIP(submission.id)}
                   >
                     IP
                   </button>
                   <button
                     className="BAN"
-                    title="ban user"
+                    title="封禁用户"
                     onClick={() => judge(submission.id, 2)}
                   >
-                    ban 
+                    封禁
                   </button>
                   <button
                     className="delete"
-                    title="delete"
+                    title="删除作品"
                     onClick={() => judge(submission.id, true)}
                   >
-                    delete
+                    删除
                   </button>
                   <button
                     className="pardon"
-                    title="pardon"
+                    title="忽略举报"
                     onClick={() => judge(submission.id, false)}
                   >
-                    pardon
+                    忽略
                   </button>
                 </div>
               </div>
@@ -231,7 +231,7 @@ class AdminBrowse extends React.Component {
       });
   }
   banIP(id) {
-    if (!confirm("Ban this IP address? This will ban ALL content from this IP.")) {
+    if (!confirm("确定封禁这个 IP 地址吗？这会屏蔽该地址发布的所有作品。")) {
       return;
     }
     this.setState(({ decidedIds }) => ({
@@ -251,7 +251,7 @@ class AdminBrowse extends React.Component {
           .then((res) => res.json())
           .then((data) => {
             console.log("IP ban result:", data);
-            alert(`Successfully banned IP ${data.ip}. Removed ${data.banned_count} creations.`);
+            alert(`已封禁 IP 地址 ${data.ip}，共移除 ${data.banned_count} 件作品。`);
             n++;
             if (n > 20) {
               this.loadSubmissions();
@@ -260,7 +260,7 @@ class AdminBrowse extends React.Component {
           })
           .catch((e) => {
             console.error(e);
-            alert("Error banning IP");
+            alert("封禁 IP 地址失败。");
           });
       });
   }
@@ -277,11 +277,11 @@ class AdminBrowse extends React.Component {
     return (
       <React.Fragment>
         <SignInScreen />
-        <h2 style={{ display: "inline-block" }}>do it for doona </h2>
+        <h2 style={{ display: "inline-block" }}>举报审核</h2>
 
-        {submissions && <h3>{submissions.length} actionable reports:</h3>}
+        {submissions && <h3>待处理的举报共 {submissions.length} 条</h3>}
         <NavLink to="/browse/">
-          <button>Browse new</button>
+          <button>最新作品</button>
         </NavLink>
         <Submissions
           submissions={submissions}

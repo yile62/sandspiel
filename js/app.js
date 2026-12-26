@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom";
-import { BrowserRouter as Router, Route, Link } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Route, Link } from "react-router-dom";
 
 import Info from "./components/info";
 import { Index } from "./components/ui";
@@ -37,6 +37,8 @@ function SigninRouter({ match, location }) {
 }
 
 function AppRouter() {
+  // 离线包没有站点根路径，不向本地文件写入路由。
+  const Router = window.inkOffline ? MemoryRouter : BrowserRouter;
   return (
     <Router>
       <Route path="/" component={Index} />

@@ -1,5 +1,6 @@
 import { height, universe, width } from "./index.js";
 import { sizeMap } from "./components/ui";
+import { inViewport } from "./components/viewport";
 const canvas = document.getElementById("sand-canvas");
 
 const eventDistance = (a, b) => {
@@ -60,13 +61,21 @@ canvas.addEventListener("mouseleave", (event) => {
   lastPaint = null;
 });
 
+// 系统手势打断触摸时停止连续落笔。
+canvas.addEventListener("touchcancel", () => {
+  clearInterval(repeat);
+  painting = false;
+  lastPaint = null;
+});
+
 canvas.addEventListener("touchstart", (event) => {
   universe.push_undo();
   if (event.cancelable) {
     event.preventDefault();
   }
   painting = true;
-  lastPaint = event;
+  lastPaint = null;
+  clearInterval(repeat);
   handleTouches(event);
 });
 
@@ -74,9 +83,15 @@ canvas.addEventListener("touchend", (event) => {
   if (event.cancelable) {
     event.preventDefault();
   }
-  lastPaint = null;
-  painting = false;
+  // 有手指仍留在画布时继续落笔，避免两根手指之间产生连线。
+  const touches = event.targetTouches;
+  lastPaint = touches.length === 1 ? touches[0] : null;
+  painting = touches.length > 0;
   clearInterval(repeat);
+  if (lastPaint) {
+    const point = lastPaint;
+    repeat = window.setInterval(() => paint(point), 100);
+  }
 });
 
 canvas.addEventListener("touchmove", (event) => {
@@ -91,11 +106,11 @@ canvas.addEventListener("touchmove", (event) => {
 
 function smoothPaint(event) {
   clearInterval(repeat);
-  repeat = window.setInterval(() => paint(event), 100);
   let startEvent = { clientX: event.clientX, clientY: event.clientY };
   if (!painting) {
     return;
   }
+  repeat = window.setInterval(() => paint(event), 100);
   let size = sizeMap[window.UI.state.size];
   let i = 0;
   let step = Math.max(size / 5, 1);
@@ -115,11 +130,11 @@ function smoothPaint(event) {
   }
   paint(startEvent);
 
-  lastPaint = event;
+  lastPaint = inViewport(event) ? event : null;
 }
 
 const handleTouches = (event) => {
-  let touches = Array.from(event.touches);
+  let touches = Array.from(event.targetTouches);
   if (touches.length == 1) {
     smoothPaint(touches[0]);
   } else {
@@ -128,15 +143,13 @@ const handleTouches = (event) => {
 };
 
 const paint = (event) => {
-  if (!painting) {
+  if (!painting || !inViewport(event)) {
     return;
   }
   const boundingRect = canvas.getBoundingClientRect();
 
-  const scaleX =
-    canvas.width / Math.ceil(window.devicePixelRatio) / boundingRect.width;
-  const scaleY =
-    canvas.height / Math.ceil(window.devicePixelRatio) / boundingRect.height;
+  const scaleX = width / boundingRect.width;
+  const scaleY = height / boundingRect.height;
 
   const canvasLeft = (event.clientX - boundingRect.left) * scaleX;
   const canvasTop = (event.clientY - boundingRect.top) * scaleY;

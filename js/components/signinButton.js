@@ -1,6 +1,6 @@
 import React from "react";
 
-import FirebaseAuth from "react-firebaseui/FirebaseAuth";
+import EmailAuth from "./emailAuth";
 
 class SignInButton extends React.Component {
   // The component's Local state.
@@ -62,15 +62,15 @@ class SignInButton extends React.Component {
         return (
           <span>
             <p>
-              Please{" "}
+              请先
               <button onClick={() => this.setState({ expanded: true })}>
-                Sign in
-              </button>{" "}
-              to vote!{" "}
+                登录
+              </button>
+              再点赞。
             </p>
             <span style={{ display: "none" }}>
               {/* gross hack for completing login */}
-              <FirebaseAuth
+              <EmailAuth
                 uiConfig={this.uiConfig}
                 FirebaseAuth={firebase.auth()}
               />
@@ -80,8 +80,8 @@ class SignInButton extends React.Component {
       } else {
         return (
           <div>
-            <p>Sign-in to post!</p>
-            <FirebaseAuth
+            <p>登录后即可发布作品。</p>
+            <EmailAuth
               uiConfig={this.uiConfig}
               firebaseAuth={firebase.auth()}
             />
