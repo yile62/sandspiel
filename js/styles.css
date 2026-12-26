@@ -133,6 +133,11 @@ button:disabled {
   z-index: 2;
   touch-action: none;
 }
+#plant-canvas,
+#life-canvas {
+  z-index: 2;
+  pointer-events: none;
+}
 #fluid-canvas,
 #atmosphere {
   z-index: 1;
@@ -288,6 +293,32 @@ h2 {
 .heading button {
   font-size: 13px;
   color: var(--soft);
+  gap: 0;
+}
+.tool-tabs {
+  display: flex;
+  gap: 12px;
+  margin-right: auto;
+}
+.tool-tabs button {
+  font: 700 17px var(--song);
+}
+.tool-tabs [aria-pressed="true"] {
+  color: var(--ink);
+  text-decoration: underline var(--red) 2px;
+  text-underline-offset: 6px;
+}
+#life-example,
+#life-remove[aria-pressed="true"] {
+  color: var(--red);
+  font-weight: 600;
+}
+.brush.ecology-actions button {
+  min-height: 36px;
+  padding: 0 6px;
+}
+.palette.ecology {
+  grid-template-columns: repeat(4, 1fr);
 }
 .palette {
   display: grid;
@@ -372,6 +403,9 @@ h2 {
 }
 .record strong {
   font: 700 17px var(--song);
+}
+.record.organism {
+  grid-template-columns: 55px 1fr;
 }
 
 /* 地图选择和存档复用图鉴弹层，常用工具栏保持原有高度。 */
@@ -618,6 +652,23 @@ h2 {
   .heading button {
     min-height: 31px;
     letter-spacing: 0;
+  }
+  .tool-tabs {
+    gap: 5px;
+    margin-right: 0;
+  }
+  .tool-tabs button {
+    font-size: 14px;
+  }
+  .heading button span {
+    display: none;
+  }
+  .brush.ecology-actions {
+    justify-content: space-around;
+  }
+  .brush.ecology-actions button {
+    min-height: 31px;
+    font-size: 14px;
   }
   .sizes {
     width: 100%;

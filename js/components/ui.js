@@ -19,6 +19,7 @@ import {
   setWeather,
   remember,
   undo,
+  showPond,
 } from "../index.js";
 import { snapshot } from "../render.js";
 import { functions, storage } from "../api.js";
@@ -31,6 +32,7 @@ import Info from "./info";
 import { paintExample } from "../boot";
 import { lastWorld } from "../worlds";
 import { materials } from "./materials";
+import { lifeTools, removeTool } from "../ecology";
 import Viewport from "./viewport";
 import WorldPanel from "./worldPanel";
 import WeatherPanel from "./weatherPanel";
@@ -57,6 +59,8 @@ class Index extends React.Component {
       currentSubmission: null,
       restoringLocal: false,
       selectedElement: Species.Water,
+      lifeTool: null,
+      lifeNotice: "",
     };
     window.UI = this;
     //if we start in the background, pause;
@@ -366,7 +370,7 @@ class Index extends React.Component {
       new Uint8Array(memory.buffer, universe.cells(), cells.length).set(cells);
       remember(true);
       this.pause();
-      this.setState({ currentSubmission: { id, data } });
+      this.setState({ currentSubmission: { id, data }, lifeTool: null });
       this.checkLiked(id);
     } catch (error) {
       if (this.props.location !== location) return;
@@ -434,7 +438,12 @@ class Index extends React.Component {
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { pixel, panel, mapWidth, switching } = this.state;
-    const current = materials.find((item) => item.id === selectedElement);
+    const { lifeTool, lifeNotice } = this.state;
+    const tools = lifeTool ? lifeTools : materials;
+    const current =
+      lifeTool === "remove"
+        ? removeTool
+        : tools.find((item) => item.id === (lifeTool || selectedElement));
     const community =
       !window.inkOffline &&
       mapWidth === 300 &&
@@ -526,53 +535,94 @@ class Index extends React.Component {
         <Viewport key={this.state.viewId} />
         <aside>
           <div className="heading">
-            <h2>元素</h2>
+            {local ? (
+              <div className="tool-tabs">
+                <button
+                  id="elements"
+                  aria-pressed={!lifeTool}
+                  onClick={() => this.selectTool({ id: selectedElement })}
+                >
+                  元素
+                </button>
+                <button
+                  id="ecology"
+                  aria-pressed={!!lifeTool}
+                  onClick={() => {
+                    if (!lifeTool) this.selectTool(lifeTools[0]);
+                  }}
+                >
+                  生态
+                </button>
+              </div>
+            ) : (
+              <h2>元素</h2>
+            )}
             <button
               id="scene"
               aria-pressed={pixel}
               onClick={() => this.setState({ pixel: !pixel }, scheduleSave)}
             >
-              {pixel ? "回到水墨" : "对比像素"}
+              <span>{pixel ? "回到" : "对比"}</span>
+              {pixel ? "水墨" : "像素"}
             </button>
 
             <button id="book" onClick={() => this.showPanel("book")}>
-              元素图鉴
+              <span>{lifeTool ? "生态" : "元素"}</span>图鉴
             </button>
           </div>
-          <div className="palette">
-            {materials.map((item) => (
+          <div className={lifeTool ? "palette ecology" : "palette"}>
+            {tools.map((item) => (
               <button
                 className="mat"
+                id={lifeTool ? "life-" + item.id : undefined}
                 key={item.id}
                 aria-pressed={item === current}
                 style={{ "--paint": item.color }}
-                onClick={() =>
-                  this.setState({ selectedElement: item.id }, scheduleSave)
-                }
+                onClick={() => this.selectTool(item)}
               >
                 {item.name}
               </button>
             ))}
           </div>
-          <div className="brush">
-            <h2>笔触</h2>
-            <div className="sizes">
-              {sizeMap.map((v, i) => (
-                <button
-                  key={v}
-                  aria-label={["极细", "细", "中", "粗", "极粗"][i] + "笔触"}
-                  aria-pressed={size === i}
-                  onClick={(e) => this.setSize(e, i)}
-                >
-                  <i style={{ width: [4, 7, 12, 17, 23][i] }} />
-                </button>
-              ))}
+          {lifeTool ? (
+            <div className="brush ecology-actions">
+              <h2>轻点画布</h2>
+              <button
+                id="life-example"
+                title="替换当前画布，可撤销"
+                onClick={showPond}
+              >
+                春塘画例
+              </button>
+              <button
+                id="life-remove"
+                aria-pressed={current === removeTool}
+                onClick={() => this.selectTool(removeTool)}
+              >
+                移除
+              </button>
             </div>
-          </div>
+          ) : (
+            <div className="brush">
+              <h2>笔触</h2>
+              <div className="sizes">
+                {sizeMap.map((v, i) => (
+                  <button
+                    key={v}
+                    aria-label={["极细", "细", "中", "粗", "极粗"][i] + "笔触"}
+                    aria-pressed={size === i}
+                    onClick={(e) => this.setSize(e, i)}
+                  >
+                    <i style={{ width: [4, 7, 12, 17, 23][i] }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="hint" role="status">
             <div>
               <strong>{current.name}</strong>
-              <p>{current.tip}</p>
+              <p>{(lifeTool && lifeNotice) || current.tip}</p>
             </div>
           </div>
         </aside>
@@ -631,8 +681,9 @@ class Index extends React.Component {
               ) : (
                 <Info
                   book={panel === "book"}
+                  ecology={!!lifeTool}
                   select={(item) => {
-                    this.setState({ selectedElement: item.id }, scheduleSave);
+                    this.selectTool(item);
                     this.hidePanel();
                   }}
                 />
@@ -656,6 +707,9 @@ class Index extends React.Component {
         {this.state.submissionMenuOpen && (
           <Menu close={() => this.closeMenu()}>
             <h4>发布作品，可在标题中添加 #标签</h4>
+            <p>
+              画廊仅保留元素。要保留天气和生物，请另存到本地地图或导出图片。
+            </p>
             <p>请友善交流。发布仇恨或色情内容将被封禁。</p>
             <img
               src={this.state.data.dataURL}
@@ -708,6 +762,8 @@ class Index extends React.Component {
       // 与屏幕图层顺序一致，缩放后也导出整幅天空。
       context.drawImage(document.getElementById("atmosphere"), 0, 0);
       context.drawImage(sand, 0, 0);
+      context.drawImage(document.getElementById("plant-canvas"), 0, 0);
+      context.drawImage(document.getElementById("life-canvas"), 0, 0);
       preview = image.toDataURL();
     }
     this.setState({ panel, wasPaused, preview });
@@ -733,6 +789,15 @@ class Index extends React.Component {
       event.preventDefault();
       (event.shiftKey ? last : first)?.focus();
     }
+  }
+
+  // 生态工具不占用材料编号，切回元素时沿用原来的材料和笔触。
+  selectTool(item) {
+    const selection =
+      typeof item.id === "string"
+        ? { lifeTool: item.id }
+        : { lifeTool: null, selectedElement: item.id };
+    this.setState({ ...selection, lifeNotice: "" }, scheduleSave);
   }
 }
 

@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/browser";
 import { Integrations } from "@sentry/tracing";
 import { Wasm as WasmIntegration } from "@sentry/wasm";
-import { boot, paintExample } from "./boot";
+import { boot, paintExample, paintPond } from "./boot";
 if (!window.inkOffline && !window.location.host.startsWith("localhost")) {
   Sentry.init({
     dsn: "https://4bf8c3ab764f40569d573fc4021efe40@o40136.ingest.sentry.io/1331284",
@@ -29,6 +29,15 @@ import * as wasm from "../crate/pkg/sandtable_bg.wasm";
 import { lastWorld, writeWorld, keepDraft } from "./worlds";
 import { createWeather, isThawing, stepWeather } from "./weather";
 import { drawAtmosphere } from "./atmosphere";
+import {
+  createLife,
+  editLife,
+  lifeTools,
+  removeTool,
+  stepPlants,
+} from "./ecology";
+import { drawPlants } from "./botany";
+import { drawAnimals, stepAnimals } from "./animals";
 
 
 const isBench = window.location.pathname === "/bench";
@@ -84,7 +93,10 @@ let saveTimer;
 const canvas = document.getElementById("sand-canvas");
 const background = document.getElementById("background");
 const atmosphere = document.getElementById("atmosphere");
-const pastSkies = [];
+const plantCanvas = document.getElementById("plant-canvas");
+const lifeCanvas = document.getElementById("life-canvas");
+const pastStates = [];
+let life = createLife();
 let night = 0;
 let nextWeather = 0;
 export let weather = createWeather();
@@ -92,8 +104,10 @@ export let weather = createWeather();
 const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
     fps.render(); // new
-    // 天气层独立以 30 帧更新，切回前台不补算离开期间的雨量。
-    const advance = weather.mode !== "off" && now >= nextWeather;
+    // 天气与生态共用时钟。两者都为空时，保留原有沙盘的开销。
+    const active = weather.mode !== "off";
+    const living = life.plants.length || life.animals.length;
+    const advance = (active || living) && now >= nextWeather;
     if (advance) {
       nextWeather = Math.max(now, nextWeather + 1000 / 30);
       const cells = new Uint8Array(
@@ -101,13 +115,23 @@ const renderLoop = (now = performance.now()) => {
         universe.cells(),
         width * height * 4
       );
-      stepWeather(weather, cells, width, height, universe.generation());
-      night = drawAtmosphere(atmosphere, weather, width, height);
+      if (active) {
+        stepWeather(weather, cells, width, height, universe.generation());
+        night = drawAtmosphere(atmosphere, weather, width, height);
+      }
+      if (living) {
+        life.tick++;
+        const grow = life.tick % 5 === 0 && life.plants.length > 0;
+        if (grow) stepPlants(life, cells, width, height, weather);
+        if (life.animals.length)
+          stepAnimals(life, cells, width, height, weather);
+        drawLife(grow, life.animals.length > 0);
+      }
     }
     // 让原有冰块和天气使用同一套冻结条件。
     universe.set_thawing(isThawing(weather));
     universe.tick();
-    fluid.update(advance ? weather : null);
+    fluid.update(advance && active ? weather : null);
   }
   drawSand();
 
@@ -142,6 +166,7 @@ function reset(clearCells = true) {
 
   if (clearCells) {
     universe.reset();
+    life = createLife();
     // 清空后停止降水与自然事件，避免立刻重新填入材料。
     setWeather();
   }
@@ -217,7 +242,12 @@ export function changeWorld(nextWidth, record) {
   canvas.width = width === 600 ? 1200 : 900;
   atmosphere.width = canvas.width;
   atmosphere.height = canvas.height;
-  pastSkies.length = 0;
+  for (const layer of [plantCanvas, lifeCanvas]) {
+    layer.width = canvas.width;
+    layer.height = canvas.height;
+  }
+  pastStates.length = 0;
+  life = createLife(record?.life, width, height);
   setWeather(record?.weather);
   background.style.setProperty("--aspect", width / height);
   if (previous) {
@@ -257,6 +287,9 @@ export function changeWorld(nextWidth, record) {
     pixel: record?.pixel ?? pixel,
     size: record?.size ?? size,
     selectedElement: record?.selectedElement ?? selectedElement,
+    lifeTool:
+      [...lifeTools, removeTool].find((item) => item.id === record?.lifeTool)
+        ?.id || null,
     panel: null,
     currentSubmission: null,
     preview: null,
@@ -296,6 +329,11 @@ export function saveProgress(slot, expectedTime) {
       selectedElement: state.selectedElement,
       smoke: slot ? fluid.saveSmoke() : null,
       weather: savedWeather(),
+      life:
+        life.plants.length || life.animals.length
+          ? createLife(life, width, height)
+          : null,
+      lifeTool: state.lifeTool,
     },
     slot,
     expectedTime
@@ -307,24 +345,33 @@ export function setWeather(settings) {
   weather = createWeather(settings, width, height);
   nextWeather = performance.now() + 1000 / 30;
   night = drawAtmosphere(atmosphere, weather, width, height);
-  window.UI.setState({ weatherOn: weather.mode !== "off" });
+  drawLife();
+  window.UI.setState({ weatherOn: weather.mode !== "off", lifeNotice: "" });
 }
 
-// 与引擎的 50 步撤销记录同步，撤销暴雨时也恢复云中的水和未落地的雨滴。
+// 与引擎的 50 步撤销同步，植物、动物及空中的水都恢复到落笔前。
 export function remember(clear = false) {
   if (clear) {
     universe.flush_undos();
-    pastSkies.length = 0;
+    pastStates.length = 0;
   }
   universe.push_undo();
-  pastSkies.push(savedWeather());
-  if (pastSkies.length > 50) pastSkies.shift();
+  pastStates.push({
+    weather: savedWeather(),
+    life: createLife(life, width, height),
+  });
+  if (pastStates.length > 50) pastStates.shift();
 }
 
 export function undo() {
   reset(false);
   universe.pop_undo();
-  if (pastSkies.length) setWeather(pastSkies.pop());
+  if (pastStates.length) {
+    const previous = pastStates.pop();
+    life = previous.life;
+    setWeather(previous.weather);
+    if (previous.restorePause) window.UI.pause();
+  }
   scheduleSave();
 }
 
@@ -356,4 +403,62 @@ function savedWeather() {
   )
     return null;
   return createWeather(weather, width, height);
+}
+
+// 两层共用材料坐标，各自按更新频率绘制。读档或撤销时也清掉旧画面。
+function drawLife(plants = true, animals = true) {
+  if (plants) {
+    const ctx = plantCanvas.getContext("2d");
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (life.plants.length) drawPlants(ctx, life, weather);
+  }
+  if (animals) {
+    const ctx = lifeCanvas.getContext("2d");
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (life.animals.length) drawAnimals(ctx, life, weather);
+  }
+}
+
+export function placeLife(x, y) {
+  const kind = window.UI.state.lifeTool;
+  const draft = createLife(life, width, height);
+  const cells = new Uint8Array(
+    wasm.memory.buffer,
+    universe.cells(),
+    width * height * 4
+  );
+  const error = editLife(draft, kind, x, y, cells, width, height);
+  if (error) {
+    window.UI.setState({
+      lifeNotice: kind === "remove" ? error : "未放置。" + error,
+    });
+    return;
+  }
+  remember();
+  life = draft;
+  drawLife();
+  window.UI.setState({
+    lifeNotice:
+      window.paused && kind !== "remove" ? "已放置，点「继续」观察变化。" : "",
+  });
+  saveProgress();
+}
+
+export function showPond() {
+  window.stopboot = true;
+  remember();
+  // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
+  pastStates[pastStates.length - 1].restorePause = window.paused;
+  reset();
+  const cells = new Uint8Array(
+    wasm.memory.buffer,
+    universe.cells(),
+    width * height * 4
+  );
+  life = paintPond(cells, width, height);
+  setWeather({ mode: "cycle", season: 0, time: 0.52, auto: false });
+  window.UI.play();
+  scheduleSave();
 }

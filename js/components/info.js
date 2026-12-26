@@ -1,14 +1,19 @@
 import React from "react";
 import { materials, MaterialIcon } from "./materials";
+import { lifeTools } from "../ecology";
 
-const Info = ({ book = false, select }) => (
+const Info = ({ book = false, ecology = false, select }) => (
   <div className="Info">
     {book ? (
       <>
-        <h2>元素图鉴</h2>
-        {materials.map((item) => (
-          <button className="record" key={item.id} onClick={() => select(item)}>
-            <MaterialIcon item={item} />
+        <h2>{ecology ? "生态图鉴" : "元素图鉴"}</h2>
+        {(ecology ? lifeTools : materials).map((item) => (
+          <button
+            className={ecology ? "record organism" : "record"}
+            key={item.id}
+            onClick={() => select(item)}
+          >
+            {!ecology && <MaterialIcon item={item} />}
             <strong>{item.name}</strong>
             <span>{item.tip}</span>
           </button>
@@ -34,6 +39,13 @@ const Info = ({ book = false, select }) => (
         </p>
         <p>
           洪水、干旱和火山喷发需要手动触发。暂停时天气也会停下，点「继续」观察变化。用「撤销」恢复上一步的材料和天气。
+        </p>
+        <h3>生命与生态</h3>
+        <p>
+          本地地图中点「生态」，选一种生物，轻点画布即可放下。点「春塘画例」可换成一池春水，点「撤销」恢复原作。点「移除」后轻点树根或动物，保留原有地形。
+        </p>
+        <p>
+          在沙岸种桃，缺水时用细雨浇灌。天气关闭时按春日生长。切换到夏季看荷花，夜里找萤火虫。鱼所在的水域干涸或结冰时会暂时隐去，清水回来后再出现。
         </p>
         <h3>试试这三笔</h3>
         <p>

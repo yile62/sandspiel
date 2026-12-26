@@ -1,4 +1,11 @@
-import { height, universe, width, remember, saveProgress } from "./index.js";
+import {
+  height,
+  universe,
+  width,
+  remember,
+  saveProgress,
+  placeLife,
+} from "./index.js";
 import { sizeMap } from "./components/ui";
 import { inViewport } from "./components/viewport";
 const canvas = document.getElementById("sand-canvas");
@@ -36,6 +43,12 @@ let pendingTouch = null;
 canvas.addEventListener("mousedown", (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
+  // 生物每次只投放一个，也不触发先前选中的风笔。
+  if (window.UI.state.lifeTool) {
+    event.stopImmediatePropagation();
+    paint(event);
+    return;
+  }
   remember();
   painting = true;
   clearInterval(repeat);
@@ -80,6 +93,11 @@ canvas.addEventListener(
     }
     // 静止时给第二指留出时间，轻点和明确拖动仍能立即落笔。
     pendingTouch = event.targetTouches[0];
+    // 生物等抬指再放，长按或随后加入第二指都不会重复投放。
+    if (window.UI.state.lifeTool) {
+      event.stopImmediatePropagation();
+      return;
+    }
     repeat = window.setTimeout(beginTouch, 320);
   },
   true
@@ -87,7 +105,10 @@ canvas.addEventListener(
 
 canvas.addEventListener("touchend", (event) => {
   if (event.cancelable) event.preventDefault();
-  if (pendingTouch) beginTouch();
+  if (pendingTouch) {
+    if (window.UI.state.lifeTool) paint(pendingTouch);
+    else beginTouch();
+  }
   finishStroke();
 });
 
@@ -95,6 +116,10 @@ canvas.addEventListener(
   "touchmove",
   (event) => {
     if (event.cancelable) event.preventDefault();
+    if (window.UI.state.lifeTool) {
+      event.stopImmediatePropagation();
+      return;
+    }
     if (
       pendingTouch &&
       event.targetTouches.length === 1 &&
@@ -144,7 +169,7 @@ function smoothPaint(event) {
 }
 
 const paint = (event) => {
-  if (!painting || !inViewport(event)) {
+  if ((!painting && !window.UI.state.lifeTool) || !inViewport(event)) {
     return;
   }
   const boundingRect = canvas.getBoundingClientRect();
@@ -157,6 +182,7 @@ const paint = (event) => {
 
   const x = Math.min(Math.floor(canvasLeft), width - 1);
   const y = Math.min(Math.floor(canvasTop), height - 1);
+  if (window.UI.state.lifeTool) return placeLife(x, y);
   if (window.UI.state.selectedElement < 0) return;
   universe.paint(
     x,
