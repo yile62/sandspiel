@@ -20,7 +20,10 @@ import {
   remember,
   undo,
   showPond,
+  startChallenge,
+  exitChallenge,
 } from "../index.js";
+import { challenges } from "../challenges";
 import { snapshot } from "../render.js";
 import { functions, storage } from "../api.js";
 import SignInButton from "./signinButton.js";
@@ -90,6 +93,9 @@ class Index extends React.Component {
       viewId: 0,
       weatherOn: false,
       switching: false,
+      challenge: null,
+      won: false,
+      goalText: "",
       panel: null,
       pixel: false,
       size: 2,
@@ -362,6 +368,7 @@ class Index extends React.Component {
     const { location, history } = this.props;
     if (window.inkOffline || this.loadLocation === location) return;
     this.loadLocation = location;
+    if (this.state.challenge) exitChallenge();
     if (location.pathname !== "/") {
       this.pause();
       return;
@@ -493,6 +500,8 @@ class Index extends React.Component {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { pixel, panel, mapWidth, switching } = this.state;
     const { lifeTool, lifeNotice } = this.state;
+    const { challenge, won, goalText } = this.state;
+    const next = challenge && challenges[challenges.indexOf(challenge) + 1];
     const selection = lifeTool || selectedElement;
     const group = groups.find(
       (g) =>
@@ -500,17 +509,27 @@ class Index extends React.Component {
     );
     const { tools, name: category, prefix, remove } = group;
     const current = tools.find((t) => t.id === selection) || remove;
+    // 关卡只给解题需要的工具，不能通过切换图鉴换入额外材料。
+    const available = challenge
+      ? challenge.tools.map((id) =>
+          (typeof id === "string" ? lifeTools : materials).find(
+            (item) => item.id === id
+          )
+        )
+      : tools;
     const community =
+      !challenge &&
       !window.inkOffline &&
       mapWidth === 300 &&
       !window.location.pathname.includes("school");
     // 社区作品使用原版方形格式，大地图只在本机保存。
     const local =
-      window.inkOffline ||
-      (this.props.location.pathname === "/" &&
-        !this.props.location.hash &&
-        !currentSubmission &&
-        !this.state.restoringLocal);
+      !challenge &&
+      (window.inkOffline ||
+        (this.props.location.pathname === "/" &&
+          !this.props.location.hash &&
+          !currentSubmission &&
+          !this.state.restoringLocal));
     return (
       <React.Fragment>
         <header>
@@ -520,7 +539,7 @@ class Index extends React.Component {
           </div>
 
           <nav>
-            {(window.inkOffline || mapWidth === 600) && (
+            {!challenge && (window.inkOffline || mapWidth === 600) && (
               <button
                 id="example"
                 onClick={() => {
@@ -546,6 +565,24 @@ class Index extends React.Component {
               <Link id="return-local" to="/" title="返回本地地图">
                 返回
               </Link>
+            )}
+            {local && (
+              <button
+                id="challenges"
+                onClick={() => this.showPanel("challenges")}
+              >
+                闯关
+              </button>
+            )}
+            {challenge && (
+              <button id="challenge-exit" onClick={exitChallenge}>
+                退出
+              </button>
+            )}
+            {challenge && won && next && (
+              <button id="challenge-next" onClick={() => startChallenge(next)}>
+                下一关
+              </button>
             )}
             {local && (
               <button
@@ -584,58 +621,92 @@ class Index extends React.Component {
           <button id="undo" onClick={undo}>
             撤销
           </button>
-          <button id="clear" onClick={() => this.reset()}>
-            清空
-          </button>
+          {challenge ? (
+            <button
+              id="challenge-retry"
+              onClick={() => startChallenge(challenge)}
+            >
+              重试
+            </button>
+          ) : (
+            <button id="clear" onClick={() => this.reset()}>
+              清空
+            </button>
+          )}
         </div>
         <Viewport key={this.state.viewId} />
         <aside>
-          <div className="heading">
-            {local ? (
-              <div className="tool-tabs">
-                {groups.map((tab) => (
-                  <button
-                    key={tab.id}
-                    id={tab.id}
-                    aria-pressed={group === tab}
-                    onClick={() => {
-                      if (tab === group) return;
-                      const previous = tab.tools.find(
-                        (t) => t.id === selectedElement
-                      );
-                      this.selectTool(
-                        previous ||
-                          (tab.tools === materials
-                            ? { id: Species.Water }
-                            : tab.tools[0])
-                      );
-                    }}
-                  >
-                    {tab.name}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <h2>元素</h2>
-            )}
-            <button
-              id="scene"
-              aria-pressed={pixel}
-              onClick={() => this.setState({ pixel: !pixel }, scheduleSave)}
-            >
-              <span>{pixel ? "回到" : "对比"}</span>
-              {pixel ? "水墨" : "像素"}
-            </button>
+          {challenge ? (
+            <div className="heading challenge-heading">
+              <h2>{challenge.name}</h2>
+              <strong className="challenge-status" role="status">
+                {won
+                  ? next
+                    ? "已通关"
+                    : "已通关 · 退出返回创作"
+                  : goalText || "准备中"}
+              </strong>
+            </div>
+          ) : (
+            <div className="heading">
+              {local ? (
+                <div className="tool-tabs">
+                  {groups.map((tab) => (
+                    <button
+                      key={tab.id}
+                      id={tab.id}
+                      aria-pressed={group === tab}
+                      onClick={() => {
+                        if (tab === group) return;
+                        const previous = tab.tools.find(
+                          (t) => t.id === selectedElement
+                        );
+                        this.selectTool(
+                          previous ||
+                            (tab.tools === materials
+                              ? { id: Species.Water }
+                              : tab.tools[0])
+                        );
+                      }}
+                    >
+                      {tab.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <h2>元素</h2>
+              )}
+              <button
+                id="scene"
+                aria-pressed={pixel}
+                onClick={() => this.setState({ pixel: !pixel }, scheduleSave)}
+              >
+                <span>{pixel ? "回到" : "对比"}</span>
+                {pixel ? "水墨" : "像素"}
+              </button>
 
-            <button id="book" onClick={() => this.showPanel("book")}>
-              <span>{category}</span>图鉴
-            </button>
-          </div>
-          <div className={("palette " + group.style).trim()}>
-            {tools.map((item) => (
+              <button id="book" onClick={() => this.showPanel("book")}>
+                <span>{category}</span>图鉴
+              </button>
+            </div>
+          )}
+          <div
+            className={
+              challenge
+                ? "palette challenge-tools"
+                : ("palette " + group.style).trim()
+            }
+          >
+            {available.map((item) => (
               <button
                 className="mat"
-                id={prefix ? prefix + item.id : undefined}
+                id={
+                  challenge
+                    ? "tool-" + item.id
+                    : prefix
+                    ? prefix + item.id
+                    : undefined
+                }
                 key={item.id}
                 aria-pressed={item === current}
                 style={{ "--paint": item.color }}
@@ -654,7 +725,7 @@ class Index extends React.Component {
               </button>
             )}
           </div>
-          {lifeTool ? (
+          {challenge && lifeTool ? null : lifeTool ? (
             <div className="brush ecology-actions">
               <h2>轻点画布</h2>
               <button
@@ -693,8 +764,11 @@ class Index extends React.Component {
           )}
           <div className="hint" role="status">
             <div>
-              <strong>{current.name}</strong>
-              <p>{(lifeTool && lifeNotice) || current.tip}</p>
+              <strong>{challenge ? "目标" : current.name}</strong>
+              <p>
+                {(lifeTool && lifeNotice) ||
+                  (challenge ? challenge.goal : current.tip)}
+              </p>
             </div>
           </div>
         </aside>
@@ -715,7 +789,25 @@ class Index extends React.Component {
               >
                 ×
               </button>
-              {panel === "weather" ? (
+              {panel === "challenges" ? (
+                <>
+                  <h2>闯关</h2>
+                  <p>任选一关。自由画布会自动保留，退出或刷新后回到原作。</p>
+                  {challenges.map((level, i) => (
+                    <button
+                      className="record challenge-entry"
+                      id={"level-" + level.id}
+                      key={level.id}
+                      onClick={() => startChallenge(level)}
+                    >
+                      <strong>
+                        {i + 1} · {level.name}
+                      </strong>
+                      <span>{level.goal}</span>
+                    </button>
+                  ))}
+                </>
+              ) : panel === "weather" ? (
                 <WeatherPanel
                   weather={weather}
                   apply={(settings) => {

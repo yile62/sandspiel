@@ -22,7 +22,7 @@ import { Species, Universe } from "../crate/pkg";
 
 import { startWebGL } from "./render";
 import { fps } from "./fps";
-import {} from "./paint";
+import { finishStroke } from "./paint";
 import {} from "./app";
 import { startFluid } from "./fluid";
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
@@ -39,6 +39,7 @@ import {
 import { drawPlants } from "./botany";
 import { drawAnimals, stepAnimals } from "./animals";
 import { paints, paintWater } from "./paints";
+import { setupChallenge, challengeProgress } from "./challenges";
 import {
   buildingTools, demolishTool, createBuildings, editBuilding, stepBuildings, drawBuildings,
 } from "./architecture";
@@ -100,7 +101,9 @@ const atmosphere = document.getElementById("atmosphere");
 const plantCanvas = document.getElementById("plant-canvas");
 const buildingCanvas = document.getElementById("building-canvas");
 const lifeCanvas = document.getElementById("life-canvas");
-const pastStates = [];
+let pastStates = [];
+let freeGame = null;
+let goalTicks = 0;
 let life = createLife();
 let buildings = [];
 let night = 0;
@@ -115,7 +118,7 @@ const renderLoop = (now = performance.now()) => {
     const active = weather.mode !== "off";
     const living = life.plants.length || life.animals.length;
     const advance =
-      (active || living || buildings.length) && now >= nextWeather;
+      (active || living || buildings.length || freeGame) && now >= nextWeather;
     if (advance) {
       nextWeather = Math.max(now, nextWeather + 1000 / 30);
       const cells = new Uint8Array(
@@ -133,13 +136,14 @@ const renderLoop = (now = performance.now()) => {
         if (turning) stepBuildings(buildings, cells, width, height);
         if (turning || weather.auto) drawVillage();
       }
-      if (living) {
+      if (living || freeGame) {
         life.tick++;
         const grow = life.tick % 5 === 0 && life.plants.length > 0;
         if (grow) stepPlants(life, cells, width, height, weather);
         if (life.animals.length)
           stepAnimals(life, cells, width, height, weather);
         drawLife(grow, life.animals.length > 0);
+        if (freeGame && life.tick % 5 === 0) checkGoal(cells);
       }
     }
     // 让原有冰块和天气使用同一套冻结条件。
@@ -204,7 +208,7 @@ document.addEventListener("keydown", function (event) {
 });
 
 document.addEventListener("paste", function (event) {
-  if (!canEditCanvas(event)) return;
+  if (freeGame || !canEditCanvas(event)) return;
   const text = event.clipboardData?.getData("text/plain");
   if (text?.includes("<svg")) {
     event.preventDefault();
@@ -248,11 +252,14 @@ async function startGame() {
   });
 }
 
-export function changeWorld(nextWidth, record) {
+export function changeWorld(nextWidth, record, level = null) {
+  // 按住画布时也可能用键盘切图，先停笔，避免持续落笔画到另一张地图。
+  finishStroke();
   const previous = universe;
+  const returning = freeGame !== null && record === freeGame;
   width = nextWidth;
   height = width === 600 ? 450 : 300;
-  universe = Universe.new(width, height);
+  universe = returning ? freeGame.world : Universe.new(width, height);
   window.u = universe;
   if (previous || record) window.stopboot = true;
 
@@ -265,7 +272,8 @@ export function changeWorld(nextWidth, record) {
     layer.width = canvas.width;
     layer.height = canvas.height;
   }
-  pastStates.length = 0;
+  pastStates = returning ? freeGame.history : [];
+  goalTicks = 0;
   life = createLife(record?.life, width, height);
   buildings = createBuildings(record?.buildings, width, height);
   setWeather(record?.weather);
@@ -273,7 +281,8 @@ export function changeWorld(nextWidth, record) {
   if (previous) {
     fluid.setUniverse(universe);
     drawSand.setUniverse(universe);
-    previous.free();
+    // 闯关时保留自由画布的引擎和撤销记录，仅释放刚离开的关卡。
+    if (previous !== freeGame?.world) previous.free();
   } else {
     fluid = startFluid({ universe });
     drawSand = startWebGL({ canvas, universe, night: () => night });
@@ -284,7 +293,9 @@ export function changeWorld(nextWidth, record) {
     universe.winds(),
     width * height * 4
   );
-  if (record) {
+  if (returning) {
+    if (record.smoke) fluid.restoreSmoke(record.smoke);
+  } else if (record) {
     winds.set(record.winds);
     new Uint8Array(
       wasm.memory.buffer,
@@ -296,21 +307,40 @@ export function changeWorld(nextWidth, record) {
   } else {
     // 零风速在引擎内以 126 表示，避免第一帧把刚画好的山石吹偏。
     for (let i = 0; i < winds.length; i += 4) winds[i] = winds[i + 1] = 126;
-    if (window.inkOffline || previous) paintExample(universe);
+    if (level) {
+      const cells = new Uint8Array(
+        wasm.memory.buffer,
+        universe.cells(),
+        width * height * 4
+      );
+      setupChallenge(level, cells, life);
+      drawLife();
+    } else if (window.inkOffline || previous) paintExample(universe);
   }
   const { wasPaused, paused, pixel, selectedElement, size } = window.UI.state;
-  window.paused = record?.paused ?? (previous ? wasPaused : paused);
+  window.paused = level
+    ? false
+    : record?.paused ?? (previous ? wasPaused : paused);
+  const first = level?.tools[0];
   window.UI.setState({
+    challenge: level,
+    goalText: "",
+    won: false,
     mapWidth: width,
     viewId: window.UI.state.viewId + 1,
     paused: window.paused,
     pixel: record?.pixel ?? pixel,
-    size: record?.size ?? size,
-    selectedElement: record?.selectedElement ?? selectedElement,
+    size: level ? (level.id === "fire" ? 4 : 3) : record?.size ?? size,
+    selectedElement:
+      typeof first === "number"
+        ? first
+        : record?.selectedElement ?? selectedElement,
     lifeTool:
-      [...lifeTools, removeTool, ...buildingTools, demolishTool].find(
-        (item) => item.id === record?.lifeTool
-      )?.id || null,
+      typeof first === "string"
+        ? first
+        : [...lifeTools, removeTool, ...buildingTools, demolishTool].find(
+            (item) => item.id === record?.lifeTool
+          )?.id || null,
     panel: null,
     currentSubmission: null,
     preview: null,
@@ -330,6 +360,8 @@ export function saveProgress(slot, expectedTime) {
   // 画廊作品沿用原有分享格式，不能自动覆盖本地的创作。
   if (
     isBench ||
+    freeGame ||
+    state.challenge ||
     !universe ||
     (!window.inkOffline &&
       (location.hash ||
@@ -388,6 +420,8 @@ export function remember(clear = false) {
 }
 
 export function undo() {
+  goalTicks = 0;
+  if (freeGame) window.UI.setState({ won: false, goalText: "" });
   reset(false);
   universe.pop_undo();
   if (pastStates.length) {
@@ -576,4 +610,43 @@ function drawVillage() {
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
   if (buildings.length) drawBuildings(ctx, buildings, weather);
+}
+
+// 首次进关时保存自由创作。重试、换关和刷新都不能把关卡写入本地地图。
+export function startChallenge(level) {
+  if (!freeGame) {
+    saveProgress();
+    const state = window.UI.state;
+    freeGame = {
+      world: universe,
+      history: pastStates,
+      life,
+      buildings,
+      weather,
+      smoke: fluid.saveSmoke(),
+      paused: state.panel ? state.wasPaused : state.paused,
+      size: state.size,
+      pixel: state.pixel,
+      selectedElement: state.selectedElement,
+      lifeTool: state.lifeTool,
+    };
+  }
+  changeWorld(300, null, level);
+}
+
+export function exitChallenge() {
+  if (!freeGame) return;
+  changeWorld(freeGame.world.width(), freeGame);
+  freeGame = null;
+}
+
+function checkGoal(cells) {
+  const { challenge, won, goalText } = window.UI.state;
+  if (!challenge || won) return;
+  const { done, text } = challengeProgress(challenge, cells, life);
+  // 连续一秒达标才算完成，避免把经过池子的浪花或短暂熄灭的火苗算作胜利。
+  goalTicks = done ? goalTicks + 5 : 0;
+  if (goalTicks >= 30) {
+    window.UI.setState({ goalText: text, won: true });
+  } else if (text !== goalText) window.UI.setState({ goalText: text });
 }

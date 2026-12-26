@@ -1128,3 +1128,47 @@ h2 {
   .palette .mat { min-height: 28px; }
   .hint p { font-size: 12px; line-height: 1.3; }
 }
+
+/* 进度占用原来的标签行，窄屏下把目标和笔触分开排列。 */
+.record.challenge-entry {
+  grid-template-columns: 100px 1fr;
+  padding: 16px 0;
+}
+.challenge-heading h2 {
+  display: block;
+  white-space: nowrap;
+}
+.challenge-status,
+#challenge-next,
+#challenges {
+  color: var(--red);
+  font-weight: 600;
+}
+.challenge-status { font-size: 14px; }
+.palette.challenge-tools {
+  grid-template-columns: repeat(auto-fit, minmax(22%, 1fr));
+}
+@media (orientation: portrait) and (max-height: 760px) {
+  #background:has(.challenge-heading) {
+    grid-template-areas: "header header" "stage stage" "bar viewport" "heading heading" "brush brush" "palette palette" "hint hint" "submission submission";
+  }
+  .challenge-heading { min-height: 34px; }
+  aside:has(.challenge-heading) .sizes { justify-content: space-around; }
+}
+/* 联网版多出画廊和发布，七项操作均分剩余宽度，避免标题折行或末项被裁掉。 */
+header:has(nav > :nth-child(7)) h1 { white-space: nowrap; }
+header:has(nav > :nth-child(7)) nav {
+  width: 100%;
+  gap: 0;
+}
+header:has(nav > :nth-child(7)) nav :is(button, a) {
+  flex: 1;
+  min-width: 0;
+  letter-spacing: 0;
+}
+@media (max-height: 760px), (max-width: 405px) {
+  header:has(nav > :nth-child(7)) .seal { display: none; }
+}
+@media (orientation: landscape) and (max-height: 690px) {
+  header:has(nav > :nth-child(7)) nav :is(button, a) { font-size: 12px; }
+}

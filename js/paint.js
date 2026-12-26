@@ -208,7 +208,7 @@ function beginTouch() {
   pendingTouch = null;
 }
 
-function finishStroke() {
+export function finishStroke() {
   clearInterval(repeat);
   pendingTouch = null;
   if (!painting) return;
