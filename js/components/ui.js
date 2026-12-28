@@ -15,6 +15,7 @@ import {
   restoreGalleryWorld,
   drawSand,
   refreshArtwork,
+  requestRender,
   scheduleSave,
   saveProgress,
   changeWorld,
@@ -194,6 +195,7 @@ class Index extends React.Component {
   play() {
     window.paused = false;
     this.setState({ paused: false });
+    requestRender();
   }
   pause() {
     if (!window.paused) refreshArtwork();
@@ -396,6 +398,7 @@ class Index extends React.Component {
       cellsData[i + 3] = 0; // clock
     }
     this.pause();
+    requestRender();
     scheduleSave();
   }
 

@@ -115,6 +115,7 @@ export let weather = createWeather();
 let effects;
 
 const renderLoop = (now = performance.now()) => {
+  window.animationId = null;
   if (!window.paused) {
     fps.render(); // new
     // 天气、生态和重彩特效共用时钟。
@@ -173,7 +174,7 @@ const renderLoop = (now = performance.now()) => {
   }
   drawSand();
 
-  window.animationId = requestAnimationFrame(renderLoop);
+  if (!window.paused) requestRender();
 };
 if (isBench) {
   universe = window.u;
@@ -262,7 +263,8 @@ async function startGame() {
   if (recovering && record) saveProgress();
   if (!record && !window.inkOffline) boot(width, height);
   background.inert = false;
-  renderLoop();
+  requestRender();
+  canvas.addEventListener("webglcontextrestored", requestRender);
 
   // 笔画结束时由绘制层保存，模拟中定时保存，切到后台立即保存。
   window.setInterval(() => {
@@ -270,6 +272,7 @@ async function startGame() {
   }, 12000);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) saveProgress();
+    else requestRender();
   });
   window.addEventListener("pagehide", () => saveProgress());
   window.addEventListener("beforeunload", () => {
@@ -433,6 +436,8 @@ export function setWeather(settings) {
   night = drawAtmosphere(atmosphere, weather, width, height);
   drawVillage();
   drawLife();
+  // 天色影响沙盘明暗。清空、撤销和切图也会从这里恢复天气。
+  requestRender();
   window.UI.setState({ weatherOn: weather.mode !== "off", lifeNotice: "" });
 }
 
@@ -733,6 +738,7 @@ export function openSharedWorld(cells, localPaused) {
   }
   new Uint8Array(wasm.memory.buffer, universe.cells(), cells.length).set(cells);
   remember(true);
+  requestRender();
 }
 
 export function restoreGalleryWorld() {
@@ -747,4 +753,11 @@ export function refreshArtwork() {
   fluid.displayScreen();
   drawVillage();
   drawLife();
+  requestRender();
+}
+
+// 播放时连续绘制，暂停时只响应修改。同一帧的多个落笔点共用一次上传。
+export function requestRender() {
+  if (drawSand && window.animationId == null)
+    window.animationId = requestAnimationFrame(renderLoop);
 }

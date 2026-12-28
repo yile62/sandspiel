@@ -3,6 +3,7 @@ import {
   universe,
   width,
   remember,
+  requestRender,
   saveProgress,
   placeLife,
 } from "./index.js";
@@ -208,6 +209,7 @@ const paint = (event) => {
   if (window.UI.state.lifeTool) return placeLife(x, y);
   const { selectedElement, size } = window.UI.state;
   if (selectedElement < 0) return;
+  requestRender();
   const diameter = sizeMap[size];
   const paint = paints[selectedElement - 100];
   if (!paint) return universe.paint(x, y, diameter, selectedElement);
