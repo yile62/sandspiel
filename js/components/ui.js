@@ -628,8 +628,12 @@ class Index extends React.Component {
               清空
             </button>
           )}
+          <Viewport
+            key={this.state.viewId}
+            size={lifeTool ? null : size}
+            onSize={(event, index) => this.setSize(event, index)}
+          />
         </div>
-        <Viewport key={this.state.viewId} />
         <aside>
           {challenge ? (
             <div className="heading challenge-heading">
@@ -720,7 +724,7 @@ class Index extends React.Component {
               </button>
             )}
           </div>
-          {challenge && lifeTool ? null : lifeTool ? (
+          {!challenge && lifeTool && (
             <div className="brush ecology-actions">
               <h2>轻点画布</h2>
               <button
@@ -739,22 +743,6 @@ class Index extends React.Component {
               >
                 移除
               </button>
-            </div>
-          ) : (
-            <div className="brush">
-              <h2>笔触</h2>
-              <div className="sizes">
-                {sizeMap.map((v, i) => (
-                  <button
-                    key={v}
-                    aria-label={["极细", "细", "中", "粗", "极粗"][i] + "笔触"}
-                    aria-pressed={size === i}
-                    onClick={(e) => this.setSize(e, i)}
-                  >
-                    <i style={{ width: [4, 7, 12, 17, 23][i] }} />
-                  </button>
-                ))}
-              </div>
             </div>
           )}
           <div className="hint" role="status">

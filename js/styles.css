@@ -62,9 +62,9 @@ button:disabled {
 /* 横屏把所有工具放到画布旁，给沙盘留出整屏高度。 */
 #background {
   --rail: clamp(280px, 25vw, 350px);
-  --gap: clamp(18px, 2.4vw, 36px);
-  --room-x: calc(100vw - var(--safe-x) - var(--rail) - var(--gap) - 32px);
-  --room-y: calc(100svh - var(--safe-y) - 32px);
+  --gap: clamp(14px, 1.5vw, 22px);
+  --room-x: calc(100vw - var(--safe-x) - var(--rail) - var(--gap) - 20px);
+  --room-y: calc(100svh - var(--safe-y) - 20px);
   display: grid;
   grid-template-columns: auto var(--rail);
   grid-template-areas: "stage ui" "submission submission";
@@ -73,7 +73,7 @@ button:disabled {
   justify-content: center;
   column-gap: var(--gap);
   min-height: calc(100svh - var(--safe-y));
-  padding: 16px;
+  padding: 10px;
 }
 #ui {
   grid-area: ui;
@@ -119,7 +119,8 @@ button:disabled {
   );
   cursor: crosshair;
 }
-.move-layer {
+.move-layer,
+.tool-guard {
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -128,6 +129,10 @@ button:disabled {
 }
 .move-layer:active {
   cursor: grabbing;
+}
+.tool-guard {
+  z-index: 4;
+  cursor: default;
 }
 #sand-canvas {
   z-index: 2;
@@ -174,7 +179,6 @@ header,
 nav,
 .title,
 .bar,
-.viewport,
 .heading,
 .brush,
 .sizes,
@@ -215,33 +219,39 @@ h1 {
 }
 
 nav,
-.bar,
-.viewport,
-.sizes {
+.bar {
   justify-content: space-between;
 }
 nav {
   width: 100%;
   font: 600 16px var(--song);
 }
-.bar,
-.viewport {
-  border-top: 1px solid var(--rule);
+.bar {
+  position: relative;
+  border-block: 1px solid var(--rule);
 }
 .bar button,
-nav :is(button, a),
-.viewport button {
+nav :is(button, a) {
   min-width: 44px;
   min-height: 42px;
+}
+.viewport {
+  display: contents;
 }
 .viewport button {
   font-size: 14px;
   letter-spacing: 0;
+  gap: 4px;
 }
-#zoom-reset {
+.viewport span {
+  font-size: 13px;
+  color: var(--red);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
+#brush-toggle { min-width: 60px; }
+#view-toggle { min-width: 70px; }
+.viewport [aria-expanded="true"],
+#view-toggle[aria-pressed="true"],
 #scene,
 #weather[aria-pressed="true"],
 #pause[aria-pressed="true"],
@@ -257,20 +267,39 @@ aside {
   order: -1;
   justify-content: space-between;
   padding: 6px 0;
-  border-block: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
 }
 h2 {
   font: 700 19px var(--song);
   letter-spacing: 0.12em;
 }
-.sizes {
-  width: 74%;
+/* 面板贴近画框边缘，开合不改变画框的位置，也不遮住材料栏。 */
+.tool-panel {
+  display: flex;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 16px);
+  width: min(100%, 350px);
+  z-index: 5;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  box-shadow: 0 5px 16px #16282426;
+}
+.tool-panel button {
+  flex: 1;
+  border-radius: 4px;
+  min-height: 42px;
 }
 .sizes button {
-  width: 36px;
-  min-height: 0;
-  aspect-ratio: 1;
-  border-radius: 50%;
+  display: grid;
+  grid-template-rows: 24px 18px;
+  justify-items: center;
+  align-content: center;
+  font-size: 13px;
+  line-height: 1.2;
+  min-height: 54px;
 }
 .sizes i {
   display: block;
@@ -283,6 +312,18 @@ h2 {
 }
 .sizes [aria-pressed="true"] i {
   background: var(--red);
+}
+@media (orientation: landscape) {
+  #ui:has(.tool-panel) {
+    overflow: visible;
+  }
+  .tool-panel {
+    right: calc(100% + var(--gap) + 16px);
+    bottom: 0;
+    width: min(100%, var(--room-x) - 24px, var(--room-y) - 24px);
+  }
+  /* 分屏下画框可能比工具栏窄，五档笔触仍应均分面板，避免盖住暂停。 */
+  .tool-panel button { min-width: 0; }
 }
 .heading {
   gap: 20px;
@@ -532,10 +573,10 @@ h2 {
 @media (orientation: portrait) {
   #background {
     /* 预留标题、工具和说明的高度，放大时不把材料挤到屏幕外。 */
-    --room-y: max(300px, 100svh - var(--safe-y) - 366px);
-    --room-x: min(100vw - var(--safe-x) - 20px, var(--room-y));
-    grid-template-columns: 3fr 4fr;
-    grid-template-areas: "header header" "stage stage" "bar viewport" "brush brush" "heading heading" "palette palette" "hint hint" "submission submission";
+    --room-y: max(300px, 100svh - var(--safe-y) - 326px);
+    --room-x: min(100vw - var(--safe-x) - 16px, var(--room-y) * var(--aspect, 1));
+    grid-template-columns: 1fr;
+    grid-template-areas: "header" "stage" "bar" "brush" "heading" "palette" "hint" "submission";
     align-content: start;
     column-gap: 0;
     width: var(--room-x);
@@ -573,22 +614,14 @@ h2 {
   nav :is(button, a) {
     min-width: 36px;
   }
-  .bar,
-  .viewport {
+  .bar {
     margin-top: 6px;
     border-top: 0;
-  }
-  .bar {
     grid-area: bar;
     justify-content: space-around;
   }
-  .viewport {
-    grid-area: viewport;
-    justify-content: space-around;
-    border-left: 1px solid var(--rule);
-  }
-  .bar button,
-  .viewport button {
+  .bar > button,
+  .viewport > button {
     min-width: 40px;
     min-height: 36px;
     font-size: 14px;
@@ -627,7 +660,6 @@ h2 {
 @media (orientation: portrait) and (max-height: 760px) {
   #background {
     --room-y: max(300px, 100svh - var(--safe-y) - 268px);
-    grid-template-areas: "header header" "stage stage" "bar viewport" "heading brush" "palette palette" "hint hint" "submission submission";
   }
   header {
     min-height: 36px;
@@ -636,8 +668,7 @@ h2 {
     font-size: 23px;
   }
   nav :is(button, a),
-  .bar button,
-  .viewport button {
+  .bar > button, .viewport > button {
     min-height: 34px;
   }
   .brush,
@@ -673,12 +704,6 @@ h2 {
     min-height: 31px;
     font-size: 14px;
   }
-  .sizes {
-    width: 100%;
-  }
-  .sizes button {
-    width: 31px;
-  }
   .palette {
     gap: 3px;
   }
@@ -694,16 +719,16 @@ h2 {
   #background {
     --rail: clamp(
       260px,
-      100vw - var(--safe-x) - var(--room-y) - var(--gap) - 20px,
+      100vw - var(--safe-x) - var(--room-y) - var(--gap) - 16px,
       390px
     );
-    --room-x: calc(100vw - var(--safe-x) - var(--rail) - var(--gap) - 20px);
-    --room-y: calc(100svh - var(--safe-y) - 20px);
-    padding: 10px;
+    --room-x: calc(100vw - var(--safe-x) - var(--rail) - var(--gap) - 16px);
+    --room-y: calc(100svh - var(--safe-y) - 16px);
+    padding: 8px;
   }
   #ui {
     display: grid;
-    grid-template-columns: 3fr 4fr;
+    grid-template-columns: 1fr;
     align-content: safe center;
   }
   header,
@@ -732,26 +757,19 @@ h2 {
     width: auto;
     font-size: 13px;
   }
-  .bar button,
-  .viewport button,
+  .bar > button,
+  .viewport > button,
   nav :is(button, a) {
     min-height: 34px;
     min-width: 32px;
     font-size: 13px;
     letter-spacing: 0;
   }
-  .bar,
-  .viewport {
+  .bar {
     justify-content: space-around;
-  }
-  .viewport {
-    border-left: 1px solid var(--rule);
   }
   .brush {
     padding: 2px 0;
-  }
-  .sizes button {
-    width: 31px;
   }
   .heading {
     padding: 0;
@@ -794,7 +812,7 @@ h2 {
     min-width: 28px;
   }
 }
-@media (max-width: 405px), (orientation: landscape) and (max-height: 690px) {
+@media (max-width: 405px), (orientation: portrait) and (max-height: 650px), (orientation: landscape) and (max-height: 690px) {
   header:has(nav > :nth-child(6)) nav {
     gap: 2px;
   }
@@ -1056,31 +1074,6 @@ h2 {
     grid-column: span 3;
   }
 }
-@media (orientation: portrait) and (max-height: 760px) {
-  /* 短屏将图鉴和对比放到说明旁，画布与笔触区维持原高。 */
-  .heading:has(.tool-tabs) {
-    display: contents;
-  }
-  .tool-tabs {
-    grid-area: heading;
-    justify-content: space-between;
-    margin-right: 6px;
-  }
-  .tool-tabs button {
-    min-height: 31px;
-  }
-  .heading:has(.tool-tabs) > button {
-    grid-area: hint;
-    justify-self: end;
-    align-self: start;
-  }
-  .heading:has(.tool-tabs) #scene {
-    margin-right: 34px;
-  }
-  aside:has(.tool-tabs) .hint {
-    margin-right: 68px;
-  }
-}
 
 /* 扩展页按同样的高度排下全部材料，末行两格加宽。 */
 .palette.extended .mat:nth-last-child(-n + 2) {
@@ -1111,9 +1104,6 @@ h2 {
   }
 }
 @media (orientation: portrait) and (max-height: 760px) {
-  #background:has(.tool-tabs) {
-    grid-template-columns: 1fr 1fr;
-  }
   .tool-tabs button {
     font-size: 13px;
   }
@@ -1123,13 +1113,13 @@ h2 {
 }
 @media (orientation: portrait) and (max-height: 590px) {
   /* 320 × 568 仍显示完整图鉴按钮和两行用途，保持 300 像素画幅。 */
-  .bar, .viewport { margin-top: 4px; }
+  .bar { margin-top: 4px; }
   .brush { padding-block: 1px; }
   .palette .mat { min-height: 28px; }
   .hint p { font-size: 12px; line-height: 1.3; }
 }
 
-/* 进度占用原来的标签行，窄屏下把目标和笔触分开排列。 */
+/* 进度占用原来的标签行，目标和进度分开排列。 */
 .record.challenge-entry {
   grid-template-columns: 100px 1fr;
   padding: 16px 0;
@@ -1149,11 +1139,7 @@ h2 {
   grid-template-columns: repeat(auto-fit, minmax(22%, 1fr));
 }
 @media (orientation: portrait) and (max-height: 760px) {
-  #background:has(.challenge-heading) {
-    grid-template-areas: "header header" "stage stage" "bar viewport" "heading heading" "brush brush" "palette palette" "hint hint" "submission submission";
-  }
   .challenge-heading { min-height: 34px; }
-  aside:has(.challenge-heading) .sizes { justify-content: space-around; }
 }
 /* 联网版多出画廊和发布，均分剩余宽度，避免标题折行或末项被裁掉。 */
 header:has(nav > :nth-child(7)) h1 { white-space: nowrap; }

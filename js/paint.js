@@ -70,6 +70,26 @@ window.addEventListener(
 );
 window.addEventListener("blur", finishStroke);
 
+// 按住画布时用另一只手操作工具栏，或通过键盘清空、撤销，都应先结束这一笔。
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (event.target !== canvas) finishStroke();
+  },
+  true
+);
+document.addEventListener(
+  "keydown",
+  (event) => {
+    const undo = (event.ctrlKey || event.metaKey) && event.key === "z";
+    const activate =
+      (event.key === "Enter" || event.key === " ") &&
+      event.target.closest?.("button, a");
+    if (undo || activate) finishStroke();
+  },
+  true
+);
+
 canvas.addEventListener("mousemove", (event) => {
   if (!(event.buttons & 1)) {
     if (painting) finishStroke();
@@ -149,9 +169,9 @@ function smoothPaint(event) {
   repeat = window.setInterval(() => paint(event), 100);
   let size = sizeMap[window.UI.state.size];
   let i = 0;
-  // 手机上一个屏幕像素可能覆盖多个模拟格，缩短补点间隔避免细线断开。
+  // 按模拟格补点，手机缩小和大屏放大时都保持连贯，无需按屏幕像素逐点绘制。
   const cell = canvas.getBoundingClientRect().width / width;
-  const step = Math.max(size / 5, 1) * Math.min(1, cell);
+  const step = Math.max(size / 5, 1) * cell;
   if (lastPaint) {
     while (eventDistance(startEvent, lastPaint) > step) {
       let d = eventDistance(startEvent, lastPaint);
@@ -160,7 +180,7 @@ function smoothPaint(event) {
         scale(norm(sub(lastPaint, event)), -Math.min(step, d))
       );
       i++;
-      if (i > 1000) {
+      if (i > width + height) {
         break;
       }
       paint(lastPaint);

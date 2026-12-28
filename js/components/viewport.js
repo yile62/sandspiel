@@ -1,12 +1,17 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { finishStroke } from "../paint";
 
 const stage = document.querySelector(".stage");
 const canvas = document.getElementById("sand-canvas");
 
-export default function Viewport() {
+const sizes = ["极细", "细", "中", "粗", "极粗"];
+
+export default function Viewport({ size, onSize }) {
   const [zoom, setZoom] = useState(100);
   const [moving, setMoving] = useState(false);
+  const [panel, setPanel] = useState(null);
+  const tools = useRef(null);
   const drag = useRef(null);
 
   // 只改变显示范围，两个图层共用位置，模拟和保存仍使用完整画布。
@@ -68,33 +73,99 @@ export default function Viewport() {
     followPoint(origin, event.clientX, event.clientY);
   }
 
+  // 面板浮在工具栏旁，切换时保留缩放、拖动位置和双指监听。
+  useLayoutEffect(() => {
+    if (!panel) return;
+    finishStroke();
+    const dismiss = (event) => {
+      if (event.type === "keydown") {
+        if (event.key !== "Escape") return;
+        document.getElementById(panel + "-toggle")?.focus();
+      } else if (tools.current.contains(event.target)) return;
+      setPanel(null);
+    };
+    document.addEventListener("click", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("click", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, [panel]);
+
   return (
-    <div className="viewport" aria-label="视野调整">
+    <div className="viewport" ref={tools}>
+      {size !== null && (
+        <button
+          id="brush-toggle"
+          aria-expanded={panel === "brush"}
+          onClick={() => setPanel(panel === "brush" ? null : "brush")}
+        >
+          笔触 <span>{sizes[size]}</span>
+        </button>
+      )}
+      {panel === "brush" && (
+        <div className="tool-panel sizes" role="group" aria-label="笔触大小">
+          {sizes.map((name, i) => (
+            <button
+              key={name}
+              aria-label={name + "笔触"}
+              aria-pressed={size === i}
+              onClick={(event) => {
+                onSize(event, i);
+                setPanel(null);
+                document.getElementById("brush-toggle").focus();
+              }}
+            >
+              <i style={{ width: [4, 7, 12, 17, 23][i] }} />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       <button
-        id="zoom-out"
-        disabled={zoom === 100}
-        onClick={() => setZoom(Math.max(100, zoom - 25))}
-      >
-        缩小
-      </button>
-      <button id="zoom-reset" title="恢复全景" onClick={() => setZoom(100)}>
-        {zoom}%
-      </button>
-      <button
-        id="zoom-in"
-        disabled={zoom === 300}
-        onClick={() => setZoom(Math.min(300, zoom + 25))}
-      >
-        放大
-      </button>
-      <button
-        id="pan"
-        disabled={zoom === 100}
+        id="view-toggle"
+        aria-expanded={panel === "view"}
         aria-pressed={moving}
-        onClick={() => setMoving(!moving)}
+        onClick={() => setPanel(panel === "view" ? null : "view")}
       >
-        {moving ? "绘制" : "移动"}
+        视野 <span>{moving ? "移动" : zoom + "%"}</span>
       </button>
+      {panel === "view" && (
+        <div className="tool-panel" role="group" aria-label="视野调整">
+          <button
+            id="zoom-out"
+            disabled={zoom === 100}
+            onClick={() => setZoom(Math.max(100, zoom - 25))}
+          >
+            缩小
+          </button>
+          <button id="zoom-reset" title="恢复全景" onClick={() => setZoom(100)}>
+            全景
+          </button>
+          <button
+            id="zoom-in"
+            disabled={zoom === 300}
+            onClick={() => setZoom(Math.min(300, zoom + 25))}
+          >
+            放大
+          </button>
+          <button
+            id="pan"
+            disabled={zoom === 100}
+            aria-pressed={moving}
+            onClick={() => {
+              setMoving(!moving);
+              setPanel(null);
+            }}
+          >
+            {moving ? "绘制" : "移动"}
+          </button>
+        </div>
+      )}
+      {/* 这一层只接住收起面板的第一下，避免将它画成一笔。 */}
+      {panel && createPortal(<div className="tool-guard" />, stage)}
       {moving &&
         createPortal(
           <div
