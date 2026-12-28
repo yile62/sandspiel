@@ -170,8 +170,10 @@ function smoothPaint(event) {
   repeat = window.setInterval(() => paint(event), 100);
   let size = sizeMap[window.UI.state.size];
   let i = 0;
-  // 按模拟格补点，手机缩小和大屏放大时都保持连贯，无需按屏幕像素逐点绘制。
-  const cell = canvas.getBoundingClientRect().width / width;
+  // 每次移动只测量一次。所有补点共用相同的画框和画布，缩放后下次移动再测量。
+  const view = canvas.parentElement.getBoundingClientRect();
+  const bounds = canvas.getBoundingClientRect();
+  const cell = bounds.width / width;
   const step = Math.max(size / 5, 1) * cell;
   if (lastPaint) {
     while (eventDistance(startEvent, lastPaint) > step) {
@@ -184,19 +186,19 @@ function smoothPaint(event) {
       if (i > width + height) {
         break;
       }
-      paint(lastPaint);
+      paint(lastPaint, view, bounds);
     }
   }
-  paint(startEvent);
+  paint(startEvent, view, bounds);
 
-  lastPaint = inViewport(event) ? event : null;
+  lastPaint = inViewport(event, view) ? event : null;
 }
 
-const paint = (event) => {
-  if ((!painting && !window.UI.state.lifeTool) || !inViewport(event)) {
+const paint = (event, view, bounds) => {
+  if ((!painting && !window.UI.state.lifeTool) || !inViewport(event, view)) {
     return;
   }
-  const boundingRect = canvas.getBoundingClientRect();
+  const boundingRect = bounds || canvas.getBoundingClientRect();
 
   const scaleX = width / boundingRect.width;
   const scaleY = height / boundingRect.height;

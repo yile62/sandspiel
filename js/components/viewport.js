@@ -180,8 +180,10 @@ export default function Viewport({ size, onSize }) {
 }
 
 // 触摸离开画框后仍会收到移动事件，不能在被裁掉的区域落笔或吹风。
-export function inViewport({ clientX, clientY }) {
-  const view = stage.getBoundingClientRect();
+export function inViewport(
+  { clientX, clientY },
+  view = stage.getBoundingClientRect()
+) {
   return (
     clientX >= view.left &&
     clientX < view.right &&
