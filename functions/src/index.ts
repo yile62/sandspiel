@@ -243,7 +243,8 @@ app.post("/creations", validateFirebaseIdToken, async (req, res) => {
 
     const text = `INSERT INTO
        creations(id, data_id, user_id, parent_id, title, score, ip, timestamp)
-       VALUES($1, $2, $3, $4, $5, $6, $7, to_timestamp( $8 / 1000.0) )`;
+       VALUES($1, $2, $3, $4, $5, $6, $7, to_timestamp( $8 / 1000.0) )
+       ON CONFLICT DO NOTHING`;
 
     const values = [
       publicId,
@@ -257,12 +258,17 @@ app.post("/creations", validateFirebaseIdToken, async (req, res) => {
     ];
 
     try {
-      // Run image uploads and DB insert in parallel
+      // 两张图片都保存成功后才上架，避免上传中断后留下无法打开、也无法重发的作品。
       await Promise.all([
         uploadPNG(cells, ".data.png"),
-        uploadPNG(image, ".png"),
-        getPool().query(text, values)
+        uploadPNG(image, ".png")
       ]);
+      const created = await getPool()
+        .query(text, values);
+      if (!created.rowCount) {
+        res.status(202).json({ id: "already exists" });
+        return;
+      }
 
       // Send response immediately
       res.status(201).json({ id });

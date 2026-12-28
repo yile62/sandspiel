@@ -255,20 +255,18 @@ class Index extends React.Component {
 
     let cellData = canvas.toDataURL("image/png");
 
-    this.setState({ data: { dataURL, cells: cellData } });
+    this.setState({ title: "", data: { dataURL, cells: cellData } });
     this.menu();
   }
   rateLimited() {
-    var postList = JSON.parse(localStorage.getItem("postList") || "[]");
-    postList = postList.filter((post) => Date.now() - 1000 * 60 * 5 < post);
-
-    if (postList.length >= 3) {
+    if (this.recentPosts().length >= 3) {
       Sentry.captureMessage("RATELIMIT");
       return true;
     }
     return false;
   }
   submit() {
+    if (this.state.submitting || this.rateLimited()) return;
     let { title = "", data, currentSubmission } = this.state;
 
     let { dataURL, cells } = data;
@@ -287,13 +285,6 @@ class Index extends React.Component {
       image: dataURL,
       parent_id: currentSubmission?.data?.id,
       cells,
-    };
-
-    const recordPost = () => {
-      var postList = JSON.parse(localStorage.getItem("postList") || "[]");
-      postList = postList.filter((post) => Date.now() - 1000 * 60 * 3 < post);
-      postList.push(Date.now());
-      localStorage.setItem("postList", JSON.stringify(postList));
     };
 
     const errorMessages = {
@@ -329,11 +320,18 @@ class Index extends React.Component {
         }
         return res.json();
       })
-      .then((response) => {
-        console.log("Success:", JSON.stringify(response));
-        recordPost();
+      .then(() => {
+        // 发布已经成功。本地空间不足时仅在当前页面计数，避免误报失败和重复上传。
+        const posts = [...this.recentPosts(), Date.now()];
+        try {
+          localStorage.setItem("postList", JSON.stringify(posts));
+          this.sessionPosts = null;
+        } catch {
+          this.sessionPosts = posts;
+        }
         this.setState({ submitting: false });
-        if (this.state.submissionMenuOpen) this.closeMenu();
+        if (this.state.submissionMenuOpen && this.state.data === data)
+          this.closeMenu();
       })
       .catch((error) => {
         console.error("Error:", error);
@@ -937,6 +935,7 @@ class Index extends React.Component {
                 <input
                   maxLength="200"
                   placeholder="作品标题"
+                  value={this.state.title}
                   onChange={(e) => this.setState({ title: e.target.value })}
                 />
                 <button
@@ -1020,6 +1019,23 @@ class Index extends React.Component {
   openExample(scene) {
     this.hidePanel();
     showPond(scene);
+  }
+
+  // 读取与写入共用五分钟窗口，损坏的计数不能阻止玩家打开发布窗口。
+  recentPosts() {
+    let posts = this.sessionPosts;
+    if (!posts) {
+      try {
+        posts = JSON.parse(localStorage.getItem("postList") || "[]");
+      } catch {
+        return [];
+      }
+    }
+    if (!Array.isArray(posts)) return [];
+    const now = Date.now();
+    return posts.filter(
+      (time) => Number.isFinite(time) && time > now - 300000 && time <= now
+    );
   }
 }
 

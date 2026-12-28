@@ -128,13 +128,23 @@ let startWebGL = ({
   return draw;
 };
 
+// 预览复用一个绘图环境，反复开关发布窗口不会挤掉沙盘的 WebGL 上下文。
+let previewCanvas;
+let renderPreview;
 let snapshot = (universe) => {
-  const canvas = document.createElement("canvas");
-  canvas.width = universe.width() / 2;
-  canvas.height = universe.height() / 2;
-  const render = startWebGL({ universe, canvas, isSnapshot: true });
-  render();
-  return canvas.toDataURL("image/png");
+  if (!previewCanvas) previewCanvas = document.createElement("canvas");
+  previewCanvas.width = universe.width() / 2;
+  previewCanvas.height = universe.height() / 2;
+  if (renderPreview) renderPreview.setUniverse(universe);
+  else {
+    renderPreview = startWebGL({
+      universe,
+      canvas: previewCanvas,
+      isSnapshot: true,
+    });
+  }
+  renderPreview();
+  return previewCanvas.toDataURL("image/png");
 };
 
 export { startWebGL, snapshot };
