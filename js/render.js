@@ -117,7 +117,7 @@ let startWebGL = ({
     }
   };
   // 换地图时复用着色器和纸纹，调整材料纹理和绘制图层的尺寸。
-  draw.setUniverse = (next) => {
+  draw.setUniverse = (next, savedFrame = 0) => {
     universe = next;
     grid[0] = next.width();
     grid[1] = next.height();
@@ -125,8 +125,9 @@ let startWebGL = ({
     resolution[1] = canvas.height;
     data.resize(grid[1], grid[0]);
     sheet.resize(grid[0], grid[1]);
-    frame = 0;
+    frame = savedFrame;
   };
+  draw.getFrame = () => frame;
   return draw;
 };
 

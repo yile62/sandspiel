@@ -41,6 +41,7 @@ import { drawAnimals, stepAnimals } from "./animals";
 import { paints, paintWater } from "./paints";
 import { setupChallenge, challengeProgress } from "./challenges";
 import { setupSeason, stepLeaves, drawLeaves } from "./seasons";
+import { createInkEffects } from "./inkEffects";
 import {
   buildingTools, demolishTool, createBuildings, editBuilding, stepBuildings, drawBuildings,
 } from "./architecture";
@@ -111,18 +112,20 @@ let buildings = [];
 let night = 0;
 let nextWeather = 0;
 export let weather = createWeather();
+let effects;
 
 const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
     fps.render(); // new
-    // 天气与生态共用时钟。两者都为空时，保留原有沙盘的开销。
+    // 天气、生态和重彩特效共用时钟。
     const rich = window.UI?.state.art === "rich" && !isBench;
     const active = weather.mode !== "off";
     const drifting =
       !!life.leaves && weather.mode === "wind" && weather.season === 2;
     const living = life.plants.length || life.animals.length || drifting;
     const advance =
-      (active || living || buildings.length || freeGame) && now >= nextWeather;
+      (rich || active || living || buildings.length || freeGame) &&
+      now >= nextWeather;
     if (advance) {
       nextWeather = Math.max(now, nextWeather + 1000 / 30);
       const cells = new Uint8Array(
@@ -136,12 +139,15 @@ const renderLoop = (now = performance.now()) => {
         if (drifting) stepLeaves(cells, width, height, weather, life);
         night = drawAtmosphere(atmosphere, weather, width, height);
       }
-      // 亭顶的雪积满后停止重绘，水车和自动昼夜继续更新。
-      if (buildings.length || drifting) {
+      // 特效仅读取材料，和落叶共用建筑底层。静水无浪时无需清空重绘。
+      if (rich && !effects) effects = createInkEffects();
+      const splashing = rich && effects.step(cells, width, height, weather.wind);
+      if (buildings.length || drifting || splashing) {
         const turning = buildings.some((b) => b.kind === "wheel");
         if (turning) stepBuildings(buildings, cells, width, height);
         const snowing = weather.snow !== previousSnow && weather.tick % 5 === 0;
-        if (turning || weather.auto || snowing || drifting) drawVillage();
+        if (turning || weather.auto || snowing || drifting || splashing)
+          drawVillage();
       }
       if (living || freeGame) {
         life.tick++;
@@ -163,6 +169,7 @@ const renderLoop = (now = performance.now()) => {
     universe.set_thawing(isThawing(weather));
     universe.tick();
     fluid.update(advance && active ? weather : null);
+    if (!rich) effects = null;
   }
   drawSand();
 
@@ -190,6 +197,7 @@ if (isBench) {
 }
 
 function reset(clearCells = true) {
+  effects = null;
   fluid.reset();
   fluid.update();
   fluid.reset();
@@ -291,6 +299,7 @@ export function changeWorld(nextWidth, record, level = null) {
     layer.height = canvas.height;
   }
   pastStates = returning ? record.history : [];
+  effects = returning ? record.effects : null;
   goalTicks = 0;
   life = createLife(record?.life, width, height);
   buildings = createBuildings(record?.buildings, width, height);
@@ -298,7 +307,8 @@ export function changeWorld(nextWidth, record, level = null) {
   background.style.setProperty("--aspect", width / height);
   if (previous) {
     fluid.setUniverse(universe);
-    drawSand.setUniverse(universe);
+    // 从关卡或画廊返回时，让水纹和火光与暂停的浪花、火星停在同一帧。
+    drawSand.setUniverse(universe, returning ? record.frame : 0);
     // 闯关或查看分享时保留原画的引擎和撤销记录，只释放临时画布。
     if (previous !== freeGame?.world && previous !== galleryGame?.world)
       previous.free();
@@ -644,6 +654,7 @@ function drawVillage() {
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
   // 落叶贴着水面，先画叶片再画桥墩，叶子只能从桥洞里看到。
+  if (rich && effects) effects.draw(ctx);
   if (life.leaves) drawLeaves(ctx, life, rich);
   if (buildings.length) drawBuildings(ctx, buildings, weather, rich);
 }
@@ -704,6 +715,8 @@ function captureWorld(paused) {
     paused,
     size,
     art,
+    frame: drawSand.getFrame(),
+    effects,
     selectedElement,
     lifeTool,
   };
