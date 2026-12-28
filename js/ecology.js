@@ -92,6 +92,8 @@ export function editLife(life, kind, x, y, cells, width, height) {
     let target;
     let distance = 12;
     for (const animal of animals) {
+      // 暂隐的动物不参与点选，避免挡住附近可见的动植物。
+      if (animal.hidden) continue;
       const d = Math.hypot(animal.x - x, animal.y - y);
       if (d < distance) {
         distance = d;

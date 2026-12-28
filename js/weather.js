@@ -50,7 +50,8 @@ export function createWeather(saved, width = 300, height = 300) {
     eventTick: integer(data.eventTick, 149),
     bolt:
       valid(data.bolt) && integer(data.bolt.life, 9) ? { ...data.bolt } : null,
-    moisture: integer(water.moisture, width * height),
+    // 晴天反复添水后，云中累计的水量可以超过画布格数。
+    moisture: integer(water.moisture, Number.MAX_SAFE_INTEGER),
     // 切到晴天时结束自然降雨，避免旧的降雨状态一直挡住蒸发。
     shower: mode === "cycle" && data.shower === true,
     vapor: points(water.vapor),

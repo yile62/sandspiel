@@ -20,7 +20,8 @@ export function strike(state, cells, width, height) {
   ];
   const start = Math.floor(Math.random() * width);
   let x = start;
-  let y = height - 1;
+  // 用画布外的位置表示空列，最底行的地面也能成为落点。
+  let y = height;
   // 优先击中露天可燃物，没有目标时电光止于地面。
   for (let n = 0; n < width; n++) {
     const column = (start + n) % width;
@@ -38,7 +39,7 @@ export function strike(state, cells, width, height) {
       break;
     }
   }
-  state.bolt = { x, y, life: 9 };
+  state.bolt = { x, y: Math.min(y, height - 1), life: 9 };
 }
 
 export function runEvent(state, cells, width, height) {
