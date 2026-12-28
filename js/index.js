@@ -147,8 +147,10 @@ const renderLoop = (now = performance.now()) => {
   const rich = window.UI?.state.art === "rich" && !isBench;
   for (let step = 1; step <= steps; step++) {
     const active = weather.mode !== "off";
+    // 换季或停风后，已离枝的落叶仍要落地或随水面起伏。
     const drifting =
-      !!life.leaves && weather.mode === "wind" && weather.season === 2;
+      !!life.leaves &&
+      (life.leaves.length > 0 || (weather.mode === "wind" && weather.season === 2));
     const living = life.plants.length || life.animals.length || drifting;
     // 天气、生态、特效与闯关每两个材料步更新一次。
     const advance =
@@ -165,9 +167,9 @@ const renderLoop = (now = performance.now()) => {
         stepWeather(weather, cells, width, height, universe.generation(), () =>
           treeTops(life, cells, width, height, weather.season)
         );
-        if (drifting) stepLeaves(cells, width, height, weather, life);
         night = drawAtmosphere(atmosphere, weather, width, height);
       }
+      if (drifting) stepLeaves(cells, width, height, weather, life);
       // 特效仅读取材料，和落叶共用建筑底层。静水无浪时无需清空重绘。
       if (rich && !effects) effects = createInkEffects();
       const splashing = rich && effects.step(cells, width, height, weather.wind);

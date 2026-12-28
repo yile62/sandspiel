@@ -39,7 +39,8 @@ function forage(a, plants, phase) {
   let distance = Infinity;
   let target;
   for (const p of plants) {
-    if (p.health <= 0 || p.growth < 0.1) continue;
+    // 着火时花冠还在，昆虫也应改寻别处。
+    if (p.burn || p.health <= 0 || p.growth < 0.1) continue;
     let rise = 12;
     if (a.kind === "butterfly") {
       if (p.bloom < 0.1 || (p.kind !== "peach" && p.kind !== "lotus")) continue;
@@ -65,13 +66,14 @@ export function stepAnimals(life, cells, width, height, weather) {
   for (const a of life.animals) {
     const canMove = (x, y) => isHabitat(a.kind, x, y, cells, width, height);
     const fish = a.kind === "fish";
-    // 水位渐降时随水下潜。原地干涸、结冰或被覆盖时暂隐，复原后继续活动。
+    // 水位骤降时随水下潜。原地干涸、结冰或被覆盖时暂隐，复原后继续活动。
     if (!canMove(a.x, a.y)) {
-      if (fish && canMove(a.x, a.y + 1)) a.y++;
-      else {
+      const drop = fish && waterBelow(a, cells, width, height);
+      if (!drop) {
         a.hidden = true;
         continue;
       }
+      a.y += drop;
     }
     if (a.hidden) a.hidden = false;
     const phase = (a.seed % 997) + life.tick * 0.025;
@@ -312,4 +314,25 @@ export function drawAnimals(ctx, life, weather, rich = false) {
     if (a.kind === "firefly") lantern(ctx, t, night, rich);
     ctx.restore();
   }
+}
+
+// 和荷叶一样只跟随附近 12 格的水位。逐行检查整个鱼身，不能穿过薄墙或冰层。
+function waterBelow(a, cells, width, height) {
+  const [rx, ry] = space.fish;
+  const x = Math.floor(a.x);
+  const y = Math.floor(a.y);
+  if (x < rx || x >= width - rx || y < ry) return 0;
+  let depth = 0;
+  // 下潜一格后原来的最上沿已经离开，水面刚结的一层薄冰不挡住下方的水。
+  for (let row = y - ry + 1; row < height && row <= y + ry + 12; row++) {
+    let full = true;
+    for (let col = x - rx; col <= x + rx; col++) {
+      const id = cells[(col * height + row) * 4];
+      if (id === Species.Empty) full = false;
+      else if (id !== Species.Water) return 0;
+    }
+    depth = full ? depth + 1 : 0;
+    if (depth === 2 * ry + 1) return row - y - ry;
+  }
+  return 0;
 }

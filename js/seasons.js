@@ -79,7 +79,8 @@ export function setupSeason(scene, cells, width, height, life, buildings) {
     life.leaves = [];
     // 预先吹落几片叶子，打开画例就能看见空中和水面的不同轨迹。
     for (let tick = 1; tick <= width; tick++) {
-      stepLeaves(cells, width, height, { tick, wind: 0.8 }, life);
+      const weather = { mode: "wind", season: 2, tick, wind: 0.8 };
+      stepLeaves(cells, width, height, weather, life);
     }
     return { mode: "wind", season: 2, time: 0.56, tick: width };
   }
@@ -111,9 +112,11 @@ export function setupSeason(scene, cells, width, height, life, buildings) {
 export function stepLeaves(cells, width, height, weather, life) {
   const { leaves, plants } = life;
   const { tick, wind } = weather;
-  if (tick % 18 === 0 && leaves.length < 24) {
+  // 只有秋风能吹落新叶。停风后，已离枝的叶片继续落向地面或水面。
+  const autumnWind = weather.mode === "wind" && weather.season === 2;
+  if (autumnWind && tick % 18 === 0 && leaves.length < 24) {
     const trees = plants.filter(
-      (p) => p.kind === "peach" && p.growth > 0.5 && p.health > 0.3
+      (p) => p.kind === "peach" && !p.burn && p.growth > 0.5 && p.health > 0.3
     );
     if (trees.length) {
       const tree = trees[(tick / 18) % trees.length];
