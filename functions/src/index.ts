@@ -599,49 +599,54 @@ app.put("/creations/:id/vote", validateFirebaseIdToken, async (req, res) => {
   // const ip = req.header("x-appengine-user-ip");
 
   const { uid } = req["user"];
-  const user = await getAuth().getUser(uid);
-  if (!user.emailVerified) {
-    res.sendStatus(301);
-    return;
-  }
   try {
-    const values = [id, uid];
-
-    try {
-      const exists = await getPool().query(
-        "SELECT exists( SELECT 1 FROM votes WHERE id = $1 AND uid = $2 )",
-        values
-      );
-
-      if (exists.rows[0].exists) {
-        res.sendStatus(301);
-        return;
-      }
-    } catch (err) {
-      console.log(err.stack);
-      res.sendStatus(500);
+    const user = await getAuth().getUser(uid);
+    if (!user.emailVerified) {
+      res.sendStatus(301);
       return;
     }
 
-    const insert = "INSERT INTO votes(id, uid) VALUES($1, $2)";
+    // 先锁定作品，再查重。即使旧库没有点赞唯一约束，并发请求也只加一次分。
+    const client = await getPool()
+      .connect();
     try {
-      await getPool().query(insert, values);
-    } catch (err) {
-      console.error(err.stack);
-    }
+      await client.query("BEGIN");
+      const creation = await client.query(
+        "SELECT id FROM creations WHERE id = $1 FOR UPDATE",
+        [id]
+      );
+      if (!creation.rowCount) throw new Error("Creation not found");
 
-    const update =
-      "UPDATE creations SET score=score+1 WHERE id = $1 RETURNING *";
-    try {
-      const result: pg.QueryResult = await getPool().query(update, [id]);
-      let { ip, tsv, ...data } = result.rows[0];
+      const vote = await client.query(
+        `INSERT INTO votes(id, uid)
+         SELECT $1, $2
+         WHERE NOT EXISTS (SELECT 1 FROM votes WHERE id = $1 AND uid = $2)
+         ON CONFLICT DO NOTHING`,
+        [id, uid]
+      );
+      if (!vote.rowCount) {
+        await client.query("ROLLBACK");
+        res.sendStatus(301);
+        return;
+      }
+
+      // 点赞记录与分数必须同时生效，更新失败时允许用户重新点赞。
+      const result = await client.query(
+        "UPDATE creations SET score=score+1 WHERE id = $1 RETURNING *",
+        [id]
+      );
+      const { ip, tsv, ...data } = result.rows[0];
+      await client.query("COMMIT");
       res.status(200).json({ ...data, id: data.data_id });
-    } catch (err) {
-      console.error("error updating score" + err.message + err.stack);
-      res.sendStatus(500);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
     }
   } catch (error) {
     console.error("Error incrementing vote", id, error.message);
+    res.sendStatus(500);
   }
 });
 

@@ -78,6 +78,8 @@ class Browse extends React.Component {
     // auth resolves asynchronously after page load; once we know who the user
     // is, mark the posts they've already liked.
     this.unregisterAuthObserver = firebase.auth().onAuthStateChanged((user) => {
+      // 列表会在切换账号时继续显示，先清掉上个账号的点赞。
+      this.setState({ browseVotes: {} });
       if (user && Array.isArray(this.state.submissions)) {
         this.checkVotes(this.state.submissions.map((s) => s.id));
       }
@@ -168,8 +170,10 @@ class Browse extends React.Component {
 
   // Marks any of the given ids that the current user has already liked.
   checkVotes(ids) {
+    const { currentUser } = firebase.auth();
     fetchVotedIds(ids).then((voted) => {
-      if (voted.size === 0) return;
+      if (voted.size === 0 || firebase.auth().currentUser !== currentUser)
+        return;
       this.setState(({ browseVotes }) => {
         const next = { ...browseVotes };
         voted.forEach((id) => {
@@ -194,7 +198,6 @@ class Browse extends React.Component {
     if (this.state.browseVotes[submission.id]) {
       return;
     }
-    const previousVotes = this.state.browseVotes;
     this.setState(({ browseVotes }) => ({
       browseVotes: {
         ...browseVotes,
@@ -213,18 +216,26 @@ class Browse extends React.Component {
         })
       )
       .then((res) => {
+        // 已验证邮箱的用户重复点赞时，保留已赞状态，不再递增分数。
+        if (res.status === 301) return null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
       .then((data) => {
+        if (firebase.auth().currentUser !== currentUser) return;
         this.setState(({ browseVotes }) => ({
-          browseVotes: { ...browseVotes, [submission.id]: data.score },
+          browseVotes: { ...browseVotes, [submission.id]: data?.score ?? true },
         }));
       })
       .catch((e) => {
         console.error(e);
-        // roll back the optimistic vote
-        this.setState({ browseVotes: previousVotes });
+        // 只撤回失败的那一项，保留并行操作中已经成功的点赞。
+        if (firebase.auth().currentUser !== currentUser) return;
+        this.setState(({ browseVotes }) => {
+          const next = { ...browseVotes };
+          delete next[submission.id];
+          return { browseVotes: next };
+        });
       });
   }
   report(id) {

@@ -6,7 +6,8 @@ import EmailAuth from "./emailAuth";
 class SignInScreen extends React.Component {
   // The component's Local state.
   state = {
-    isSignedIn: false, // Local signed-in state.
+    // 已登录时跳过登录控件，避免它异步初始化时容器已被卸载。
+    isSignedIn: !!firebase.auth().currentUser,
     expanded: true,
   };
 
@@ -45,8 +46,6 @@ class SignInScreen extends React.Component {
 
   // Listen to the Firebase Auth state and set the local state.
   componentDidMount() {
-    this.setState({ isSignedIn: !!firebase.auth().currentUser });
-
     this.unregisterAuthObserver = firebase
       .auth()
       .onAuthStateChanged((user) => this.setState({ isSignedIn: !!user }));

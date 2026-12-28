@@ -122,9 +122,13 @@ class Index extends React.Component {
     if (this.props.location.pathname === "/" && this.props.location.hash)
       this.load();
     this.unregisterAuthObserver = firebase.auth().onAuthStateChanged((user) => {
-      if (user && this.state.currentSubmission) {
-        this.checkLiked(this.state.currentSubmission.id);
-      }
+      const { currentSubmission } = this.state;
+      if (!currentSubmission) return;
+      // 退出或切换账号后，不能沿用上个账号的点赞状态。
+      this.setState({
+        currentSubmission: { ...currentSubmission, liked: false },
+      });
+      if (user) this.checkLiked(currentSubmission.id);
     });
   }
 
@@ -136,7 +140,9 @@ class Index extends React.Component {
 
   // Marks the loaded submission as liked if the signed-in user already voted.
   checkLiked(id) {
+    const { currentUser } = firebase.auth();
     fetchVotedIds([id]).then((voted) => {
+      if (firebase.auth().currentUser !== currentUser) return;
       const { currentSubmission } = this.state;
       if (voted.has(id) && currentSubmission && currentSubmission.id === id) {
         this.setState({
@@ -490,7 +496,9 @@ class Index extends React.Component {
       window.alert(`请先验证邮箱 ${currentUser.email} 再点赞。`);
       return;
     }
-    // creations/:id/vote
+    // 同一作品在等待响应时不重复提交，旧账号的响应不能改动当前作品。
+    if (this.voting === currentSubmission) return;
+    this.voting = currentSubmission;
     currentUser
       .getIdToken()
       .then((token) =>
@@ -503,6 +511,7 @@ class Index extends React.Component {
         })
       )
       .then((res) => {
+        if (firebase.auth().currentUser !== currentUser) return null;
         if (res.status === 301) {
           // already voted: just reflect that
           if (this.state.currentSubmission?.id === id) {
@@ -519,7 +528,11 @@ class Index extends React.Component {
         return res.json();
       })
       .then((data) => {
-        if (data && this.state.currentSubmission?.id === id) {
+        if (
+          data &&
+          firebase.auth().currentUser === currentUser &&
+          this.state.currentSubmission?.id === id
+        ) {
           this.setState({
             currentSubmission: {
               ...this.state.currentSubmission,
@@ -531,6 +544,9 @@ class Index extends React.Component {
       })
       .catch((e) => {
         console.error(e);
+      })
+      .finally(() => {
+        if (this.voting === currentSubmission) this.voting = null;
       });
   }
 
