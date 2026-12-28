@@ -691,12 +691,8 @@ app.put("/creations/:id/report", validateFirebaseIdToken, async (req, res) => {
   const ip = req.header("x-appengine-user-ip");
 
   const { uid } = req["user"];
-  const user = await getAuth().getUser(uid);
-
   try {
-    report_reply(user, id, uid).catch((err) => {
-      console.error(err);
-    });
+    const user = await getAuth().getUser(uid);
     const values = [id, ip];
 
     try {
@@ -729,15 +725,23 @@ app.put("/creations/:id/report", validateFirebaseIdToken, async (req, res) => {
       return;
     }
 
-    const insert = "INSERT INTO reports(id, ip) VALUES($1, $2)";
-    try {
-      await getPool().query(insert, values);
-    } catch (err) {
-      console.error(err.stack);
+    const report = await getPool()
+      .query(
+        "INSERT INTO reports(id, ip) VALUES($1, $2) ON CONFLICT DO NOTHING",
+        values
+      );
+    if (!report.rowCount) {
+      res.sendStatus(301);
+      return;
     }
+    // 举报确实落库后，才允许原作者隐藏回复。
+    report_reply(user, id, uid).catch((err) => {
+      console.error(err);
+    });
     res.status(200).json({ result: "success" });
   } catch (error) {
     console.error("Error reporting post", id, error.message);
+    res.sendStatus(500);
   }
 });
 

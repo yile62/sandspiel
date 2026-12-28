@@ -238,32 +238,29 @@ class Browse extends React.Component {
         });
       });
   }
-  report(id) {
+  async report(id) {
     const { currentUser } = firebase.auth();
     if (!currentUser) {
       window.alert("请先登录再举报作品。");
       return;
     }
-    currentUser
-      .getIdToken()
-      .then((token) => {
-        fetch(functions._url(`api/creations/${id}/report`), {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + token,
-          },
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            // this.setState(({ browseVotes }) => ({
-            //   browseVotes: { [submission.id]: data.score, ...browseVotes }
-            // }));
-          })
-          .catch((e) => {
-            console.error(e);
-          });
+    try {
+      const token = await currentUser.getIdToken();
+      const res = await fetch(functions._url(`api/creations/${id}/report`), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
       });
+      // 重复举报和频率限制返回的是状态码，没有 JSON 正文。
+      if (res.status === 301) window.alert("已经举报过这幅作品。");
+      else if (res.status === 302) window.alert("举报过于频繁，请稍后再试。");
+      else if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      else window.alert("举报已提交。");
+    } catch {
+      window.alert("举报失败，请稍后重试。");
+    }
   }
   render() {
     const { search, submissions, browseVotes } = this.state;
