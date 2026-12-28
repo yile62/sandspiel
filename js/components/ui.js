@@ -16,6 +16,7 @@ import {
   drawSand,
   refreshArtwork,
   requestRender,
+  resetClock,
   scheduleSave,
   saveProgress,
   changeWorld,
@@ -193,6 +194,7 @@ class Index extends React.Component {
     scheduleSave();
   }
   play() {
+    if (window.paused) resetClock();
     window.paused = false;
     this.setState({ paused: false });
     requestRender();

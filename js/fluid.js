@@ -476,8 +476,6 @@ function startFluid({ universe }) {
     };
   })();
 
-  let lastTime = Date.now();
-
   // multipleSplats(parseInt(Math.random() * 20) + 5);
 
   let winds = new Uint8Array(
@@ -547,7 +545,7 @@ function startFluid({ universe }) {
 
   let sync = undefined;
 
-  function update(weather) {
+  function update(weather, show = true) {
     winds = new Uint8Array(memory.buffer, universe.winds(), width * height * 4);
 
     burnsData = new Uint8Array(
@@ -561,8 +559,8 @@ function startFluid({ universe }) {
 
     // resizeCanvas();
 
-    const dt = Math.min((Date.now() - lastTime) / 1000, 0.016);
-    lastTime = Date.now();
+    // 沿用原来 60 帧时的流体步长，补算时也让烟雾和风正常移动。
+    const dt = 0.016;
 
     gl.viewport(0, 0, texWidth, texHeight);
 
@@ -862,7 +860,8 @@ function startFluid({ universe }) {
     blit(velocity.write[1]);
     velocity.swap();
 
-    display();
+    // 同一帧补算两步时，只绘制最终状态。
+    if (show) display();
   }
 
   function splat(x, y, dx, dy, color, radius) {

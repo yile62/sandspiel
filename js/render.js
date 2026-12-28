@@ -100,9 +100,10 @@ let startWebGL = ({
   });
 
   // 三种画风读取同一份模拟结果，只对颜色做插值，不能混合材料编号。
-  const draw = () => {
+  const draw = (steps = 0) => {
     regl.poll();
-    if (!window.paused) frame++;
+    // 水纹和火光跟随模拟步数，暂停重绘和导出都不改变时间。
+    frame += steps;
     const cells = new Uint8Array(
       wasm.memory.buffer,
       universe.cells(),

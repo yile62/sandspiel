@@ -110,25 +110,41 @@ let goalTicks = 0;
 let life = createLife();
 let buildings = [];
 let night = 0;
-let nextWeather = 0;
+const stepMs = 1000 / 60;
+let lastStep = performance.now();
 export let weather = createWeather();
 let effects;
 
 const renderLoop = (now = performance.now()) => {
   window.animationId = null;
-  if (!window.paused) {
-    fps.render(); // new
-    // 天气、生态和重彩特效共用时钟。
-    const rich = window.UI?.state.art === "rich" && !isBench;
+  if (document.hidden) return;
+  if (window.paused) {
+    drawSand();
+    return;
+  }
+
+  // 按每秒 60 步推进，容许帧时间戳有 0.1 毫秒的舍入误差。
+  const due = Math.floor((now - lastStep + 0.1) / stepMs);
+  if (due < 1) {
+    requestRender();
+    return;
+  }
+  // 每帧最多补一步，丢掉长时间卡顿的积压，保留不足一步的时间。
+  lastStep += due * stepMs;
+  const steps = Math.min(due, 2);
+  const frame = drawSand.getFrame();
+  fps.render();
+  const rich = window.UI?.state.art === "rich" && !isBench;
+  for (let step = 1; step <= steps; step++) {
     const active = weather.mode !== "off";
     const drifting =
       !!life.leaves && weather.mode === "wind" && weather.season === 2;
     const living = life.plants.length || life.animals.length || drifting;
+    // 天气、生态、特效与闯关每两个材料步更新一次。
     const advance =
       (rich || active || living || buildings.length || freeGame) &&
-      now >= nextWeather;
+      (frame + step) % 2 === 0;
     if (advance) {
-      nextWeather = Math.max(now, nextWeather + 1000 / 30);
       const cells = new Uint8Array(
         wasm.memory.buffer,
         universe.cells(),
@@ -169,11 +185,10 @@ const renderLoop = (now = performance.now()) => {
     // 让原有冰块和天气使用同一套冻结条件。
     universe.set_thawing(isThawing(weather));
     universe.tick();
-    fluid.update(advance && active ? weather : null);
+    fluid.update(advance && active ? weather : null, step === steps);
     if (!rich) effects = null;
   }
-  drawSand();
-
+  drawSand(steps);
   if (!window.paused) requestRender();
 };
 if (isBench) {
@@ -271,6 +286,7 @@ async function startGame() {
     if (!document.hidden && !window.paused) saveProgress();
   }, 12000);
   document.addEventListener("visibilitychange", () => {
+    resetClock();
     if (document.hidden) saveProgress();
     else requestRender();
   });
@@ -379,6 +395,7 @@ export function changeWorld(nextWidth, record, level = null) {
     preview: null,
   });
   drawSand();
+  resetClock();
 }
 
 export function scheduleSave() {
@@ -432,7 +449,6 @@ export function saveProgress(slot, expectedTime, source = location) {
 // 切图、读档和暂停中更改天气时也要同步更新预览。
 export function setWeather(settings) {
   weather = createWeather(settings, width, height);
-  nextWeather = performance.now() + 1000 / 30;
   night = drawAtmosphere(atmosphere, weather, width, height);
   drawVillage();
   drawLife();
@@ -760,4 +776,9 @@ export function refreshArtwork() {
 export function requestRender() {
   if (drawSand && window.animationId == null)
     window.animationId = requestAnimationFrame(renderLoop);
+}
+
+// 切图、恢复播放或回到前台时从此刻计时，跳过停下的时间。
+export function resetClock() {
+  lastStep = performance.now();
 }
