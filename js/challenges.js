@@ -147,6 +147,9 @@ export function challengeProgress(level, cells, life) {
       if (wet === 23) covered++;
     }
     if (covered < 3) return { done: false, text: "封住火源 " + covered + "/3" };
+    // 树木仍在冒火时，即使两簇火苗之间短暂空白也不能提前通关。
+    if (life.plants.some((p) => p.burn))
+      return { done: false, text: "等待余火熄灭" };
     for (let i = 0; i < cells.length; i += 4) {
       if (cells[i] === Species.Fire)
         return { done: false, text: "等待余火熄灭" };
@@ -160,7 +163,8 @@ export function challengeProgress(level, cells, life) {
     const plants = life.plants.filter((p) => p.kind === tree.id);
     if (
       plants.some(
-        (p) => p.growth >= 0.75 && p.health >= 0.7 && p.moisture >= 0.16
+        (p) =>
+          !p.burn && p.growth >= 0.75 && p.health >= 0.7 && p.moisture >= 0.16
       )
     )
       grown++;

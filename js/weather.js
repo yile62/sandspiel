@@ -186,7 +186,7 @@ function precipitation(state, cells, width, height) {
 }
 
 // 固定每秒 30 步，昼夜与季节只跟随沙盘时间推进。
-export function stepWeather(state, cells, width, height, generation) {
+export function stepWeather(state, cells, width, height, generation, getTreeTops) {
   if (state.mode === "off") return;
   state.generation = generation;
   state.tick++;
@@ -203,7 +203,7 @@ export function stepWeather(state, cells, width, height, generation) {
   state.cloudX = (state.cloudX + 0.00009 + state.wind * 0.00055) % 1;
   if (state.bolt && --state.bolt.life <= 0) state.bolt = null;
   if (state.mode === "storm" && state.tick % 150 === 18)
-    strike(state, cells, width, height);
+    strike(state, cells, width, height, getTreeTops?.());
   if (state.event) {
     runEvent(state, cells, width, height);
     if (++state.eventTick >= 150) state.event = "";

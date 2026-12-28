@@ -8,7 +8,7 @@ export function surfaceY(cells, x, height) {
   return y;
 }
 
-export function strike(state, cells, width, height) {
+export function strike(state, cells, width, height, treeTops) {
   const fuel = [
     Species.Wood,
     Species.Plant,
@@ -25,14 +25,16 @@ export function strike(state, cells, width, height) {
   // 优先击中露天可燃物，没有目标时电光止于地面。
   for (let n = 0; n < width; n++) {
     const column = (start + n) % width;
-    const top = surfaceY(cells, column, height);
+    const surface = surfaceY(cells, column, height);
+    // 树冠只占用露天的空格，不能透过屋顶去点燃下方的树。
+    const top = Math.min(surface, treeTops?.[column] ?? height);
     if (top === height) continue;
     const i = (column * height + top) * 4;
     if (top < y) {
       x = column;
       y = top;
     }
-    if (fuel.includes(cells[i])) {
+    if (top < surface || fuel.includes(cells[i])) {
       cells.set([Species.Fire, 175, 0, state.generation], i);
       x = column;
       y = top;
@@ -124,4 +126,25 @@ function erupt(state, cells, width, height) {
     const lift = speed - Math.floor(Math.random() * 5);
     cells.set([Species.Lava, heat, lift, state.generation], i);
   }
+}
+
+// 树根到枝叶、起火处到木构件之间逐格检查，墙体两侧不能隔空传火或浇水。
+export function connected(p, x, y, cells, height) {
+  const dx = x - p.x;
+  const dy = y - p.y;
+  const steps = Math.max(Math.abs(dx), Math.abs(dy));
+  for (let i = 1; i < steps; i++) {
+    const col = p.x + Math.round((dx * i) / steps);
+    const row = p.y + Math.round((dy * i) / steps);
+    const id = cells[(col * height + row) * 4];
+    if (
+      id === Species.Wall ||
+      id === Species.Stone ||
+      id === Species.Brick ||
+      id === Species.Glass ||
+      id === Species.Ice
+    )
+      return false;
+  }
+  return true;
 }

@@ -57,7 +57,32 @@ export function createLife(saved, width = 300, height = 300) {
             (v) => Number.isFinite(v) && v >= 0 && v <= 1
           )
       )
-      .map((p) => ({ ...p })),
+      .map((p) => {
+        // 火势与起火位置跟随存档和撤销，旧档缺少这些字段时仍按正常植株恢复。
+        const { burn, fireX, fireY, damp, soak, ...plant } = p;
+        if (
+          p.kind !== "lotus" &&
+          Number.isFinite(burn) &&
+          burn > 0 &&
+          burn < 1 &&
+          Number.isInteger(fireX) &&
+          fireX >= -64 &&
+          fireX < 64 &&
+          Number.isInteger(fireY) &&
+          fireY >= -96 &&
+          fireY < 0 &&
+          p.x + fireX >= 0 &&
+          p.x + fireX < width &&
+          p.y + fireY >= 0
+        ) {
+          Object.assign(plant, { burn, fireX, fireY });
+          if (Number.isInteger(soak) && soak > 0 && soak < 30)
+            plant.soak = soak;
+        } else if (Number.isInteger(damp) && damp > 0 && damp <= 48) {
+          plant.damp = damp;
+        }
+        return plant;
+      }),
     animals: animals
       .slice(0, animalLimit)
       .filter(
@@ -172,6 +197,8 @@ export function stepPlants(life, cells, width, height, weather) {
   const drought = event === "drought";
   for (let i = life.plants.length - 1; i >= 0; i--) {
     const p = life.plants[i];
+    // 燃烧时不再生长，避免根部吸水把火烧掉的生命值补回来。
+    if (p.burn) continue;
     const { x, kind } = p;
     const lotus = kind === "lotus";
     const pine = kind === "pine";

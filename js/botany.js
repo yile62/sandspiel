@@ -1,5 +1,7 @@
 const turn = Math.PI * 2;
 const limit = (n) => Math.min(1, Math.max(0, n));
+// 烧断后只剩倾倒和落灰，绘制与接触判定使用相同的起点。
+export const treeFallAt = 0.82;
 const pigments = {
   bark: "#493833",
   umber: "#885738",
@@ -187,13 +189,30 @@ export function drawPlants(ctx, life, weather, rich = false) {
   };
   const { dot, brush } = tools;
   for (const plant of life.plants) {
-    const { x, y, kind, growth, bloom, health } = plant;
+    const { x, y, kind, growth, bloom, health, burn = 0 } = plant;
     seed = plant.seed;
-    tools.live = limit((health - 0.1) * 1.4);
+    // 枝叶先萎缩，树皮逐渐焦黑。沿用当前画风的墨色，火光由真实火苗绘制。
+    tools.live = limit((health - 0.1) * 1.4) * limit(1 - burn * 1.4);
+    tools.color =
+      burn > 0.4
+        ? {
+            ...color,
+            bark: color.ink,
+            umber: color.ink,
+            pine: color.ink,
+            jade: color.bark,
+          }
+        : color;
     tools.bloom = bloom * tools.live;
-    const opacity = ctx.globalAlpha;
     ctx.save();
     ctx.translate(x, y);
+    // 烧断后向一侧倾倒，树根保持在原地。
+    if (burn >= treeFallAt) {
+      const fall = (burn - treeFallAt) / (1 - treeFallAt);
+      ctx.rotate((seed % 2 ? 1 : -1) * fall * fall * 1.4);
+      ctx.globalAlpha *= 1 - fall * fall;
+    }
+    const visibility = ctx.globalAlpha;
     ctx.lineCap = "round";
     const size = (0.08 + 0.92 * growth) * (0.94 + random() * 0.1);
     const direction = random() < 0.5 ? 1 : -1;
@@ -207,7 +226,7 @@ export function drawPlants(ctx, life, weather, rich = false) {
       brush(0, -3, -3, -1.2, 1.6, color.jade, 1);
     }
     if (growth > 0.06) {
-      ctx.globalAlpha = opacity * limit((growth - 0.06) / 0.08);
+      ctx.globalAlpha = visibility * limit((growth - 0.06) / 0.08);
       // 根部固定在真实落点，越靠近枝梢随风倾斜得越明显。
       if (rich && tools.wind) {
         const sway = Math.sin(life.tick * 0.07 + (seed % 37));

@@ -43,6 +43,7 @@ import {
   stepPlants,
 } from "./ecology";
 import { drawPlants } from "./botany";
+import { stepTreeFire, treeTops } from "./treeFire";
 import { drawAnimals, stepAnimals } from "./animals";
 import { paints, paintWater } from "./paints";
 import { setupChallenge, challengeProgress } from "./challenges";
@@ -161,7 +162,9 @@ const renderLoop = (now = performance.now()) => {
       );
       const previousSnow = weather.snow;
       if (active) {
-        stepWeather(weather, cells, width, height, universe.generation());
+        stepWeather(weather, cells, width, height, universe.generation(), () =>
+          treeTops(life, cells, width, height, weather.season)
+        );
         if (drifting) stepLeaves(cells, width, height, weather, life);
         night = drawAtmosphere(atmosphere, weather, width, height);
       }
@@ -177,6 +180,9 @@ const renderLoop = (now = performance.now()) => {
       }
       if (living || freeGame) {
         life.tick++;
+        const fireChanged =
+          life.plants.length > 0 &&
+          stepTreeFire(life, cells, width, height, weather, universe.generation());
         const grow = life.tick % 5 === 0 && life.plants.length > 0;
         if (grow) stepPlants(life, cells, width, height, weather);
         if (life.animals.length)
@@ -187,7 +193,10 @@ const renderLoop = (now = performance.now()) => {
           life.plants.length &&
           (weather.wind ||
             (weather.season === 0 && life.plants.some((p) => p.kind === "peach")));
-        drawLife(swaying ? life.tick % 3 === 0 : grow, life.animals.length > 0);
+        drawLife(
+          fireChanged || (swaying ? life.tick % 3 === 0 : grow),
+          life.animals.length > 0
+        );
         if (freeGame && life.tick % 5 === 0) checkGoal(cells);
       }
     }
