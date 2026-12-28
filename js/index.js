@@ -420,17 +420,18 @@ export function remember(clear = false) {
 }
 
 export function undo() {
+  // 读档后没有历史记录，不能清掉当前烟雾或重置通关进度。
+  if (!pastStates.length) return;
   goalTicks = 0;
   if (freeGame) window.UI.setState({ won: false, goalText: "" });
   reset(false);
   universe.pop_undo();
-  if (pastStates.length) {
-    const previous = pastStates.pop();
-    life = previous.life;
-    buildings = previous.buildings;
-    setWeather(previous.weather);
-    if (previous.restorePause) window.UI.pause();
-  }
+  const previous = pastStates.pop();
+  life = previous.life;
+  buildings = previous.buildings;
+  setWeather(previous.weather);
+  if (previous.smoke) fluid.restoreSmoke(previous.smoke);
+  if (previous.restorePause) window.UI.pause();
   scheduleSave();
 }
 
@@ -528,10 +529,9 @@ export function placeLife(x, y) {
 
 export function showPond(scene) {
   window.stopboot = true;
-  remember();
   // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
-  pastStates[pastStates.length - 1].restorePause = window.paused;
-  reset();
+  const { panel, wasPaused } = window.UI.state;
+  resetWithUndo(panel ? wasPaused : window.paused);
   const cells = new Uint8Array(
     wasm.memory.buffer,
     universe.cells(),
@@ -649,4 +649,20 @@ function checkGoal(cells) {
   if (goalTicks >= 30) {
     window.UI.setState({ goalText: text, won: true });
   } else if (text !== goalText) window.UI.setState({ goalText: text });
+}
+
+// 烟雾不在材料格里。只在替换整幅画时回读，有烟雾才占用撤销空间。
+export function resetWithUndo(restorePause = false) {
+  finishStroke();
+  remember();
+  const previous = pastStates[pastStates.length - 1];
+  previous.restorePause = restorePause;
+  const smoke = fluid.saveSmoke();
+  for (let i = 0; i < smoke.length; i += 4) {
+    if (smoke[i] || smoke[i + 1] || smoke[i + 2]) {
+      previous.smoke = smoke;
+      break;
+    }
+  }
+  reset();
 }

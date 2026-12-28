@@ -11,6 +11,7 @@ import {
   universe,
   width,
   reset,
+  resetWithUndo,
   drawSand,
   scheduleSave,
   saveProgress,
@@ -171,8 +172,7 @@ class Index extends React.Component {
       // 防止开场动画将材料重新撒回刚清空的画布。
       window.stopboot = true;
       // 清空分享作品只影响这份临时画布，保留分享标记以隔离本地自动档。
-      remember();
-      reset();
+      resetWithUndo();
       scheduleSave();
     }
   }
@@ -339,8 +339,7 @@ class Index extends React.Component {
       return;
 
     // 复制历史记录可能扩展模拟内存，保留原画和天气后再获取写入位置。
-    remember();
-    reset();
+    resetWithUndo();
     window.stopboot = true;
     const cellsData = new Uint8Array(
       memory.buffer,

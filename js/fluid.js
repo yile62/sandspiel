@@ -1050,7 +1050,7 @@ function startFluid({ universe }) {
     }
   }
 
-  // 只在手动存档时回读烟雾，复用风场的八位缓冲，避免每笔都复制显存。
+  // 手动存档、进入关卡或替换整幅画时回读烟雾，避免每笔都复制显存。
   function saveSmoke() {
     const pixels = new Uint8Array(texWidth * texHeight * 4);
     display(density.read[0], velocityOut[1], 0.05);

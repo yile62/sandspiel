@@ -60,7 +60,8 @@ export function rgbaToSpecies(r, g, b, a) {
   }
 
   // Color options
-  let hueIndex = Math.floor((h + 25.7) / 360 * 7);
+  // 色相环的首尾都是红色，接近 360 度的红色也应落入第一组。
+  let hueIndex = Math.floor((h + 25.7) / 360 * 7) % 7;
   let lightnessIndex = Math.floor(l * 4 - 0.25);
 
   const colorsToSpecies = [
