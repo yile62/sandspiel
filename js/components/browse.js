@@ -5,7 +5,7 @@ import timeago from "timeago.js";
 
 import { functions } from "../api.js";
 import SignInScreen from "./signin.js";
-import { Post } from "./Post";
+import { Post, validPost } from "./Post";
 import { fetchVotedIds } from "../votes.js";
 
 export const ago = timeago();
@@ -84,6 +84,7 @@ class Browse extends React.Component {
     });
   }
   componentWillUnmount() {
+    this.loadRequestId++;
     if (this.unregisterAuthObserver) {
       this.unregisterAuthObserver();
     }
@@ -153,10 +154,10 @@ class Browse extends React.Component {
       .then((response) => {
         // ignore responses from requests that have since been superseded
         if (requestId !== this.loadRequestId) return;
-        this.setState({ submissions: response });
-        if (Array.isArray(response)) {
-          this.checkVotes(response.map((s) => s.id));
-        }
+        if (!Array.isArray(response)) throw new Error("invalid submissions");
+        const submissions = response.filter(validPost);
+        this.setState({ submissions });
+        this.checkVotes(submissions.map((s) => s.id));
       })
       .catch((error) => {
         if (requestId !== this.loadRequestId) return;

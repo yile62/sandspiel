@@ -10,8 +10,9 @@ import {
   height,
   universe,
   width,
-  reset,
   resetWithUndo,
+  openSharedWorld,
+  restoreGalleryWorld,
   drawSand,
   scheduleSave,
   saveProgress,
@@ -25,6 +26,7 @@ import {
   exitChallenge,
 } from "../index.js";
 import { challenges } from "../challenges";
+import { finishStroke } from "../paint";
 import { snapshot } from "../render.js";
 import { functions, storage } from "../api.js";
 import SignInButton from "./signinButton.js";
@@ -113,18 +115,12 @@ class Index extends React.Component {
       lifeNotice: "",
     };
     window.UI = this;
-    //if we start in the background, pause;
-    if (
-      this.props.location.pathname !== "/" &&
-      this.props.location.pathname !== "/school"
-    ) {
-      window.setTimeout(() => this.pause(), 50);
-    }
   }
 
   componentDidMount() {
     if (window.inkOffline) return;
-    if (this.props.location.hash) this.load();
+    if (this.props.location.pathname === "/" && this.props.location.hash)
+      this.load();
     this.unregisterAuthObserver = firebase.auth().onAuthStateChanged((user) => {
       if (user && this.state.currentSubmission) {
         this.checkLiked(this.state.currentSubmission.id);
@@ -150,9 +146,32 @@ class Index extends React.Component {
     });
   }
 
-  componentDidUpdate(prevProps) {
-    // 由路由统一加载作品，后退时尊重用户选择的页面。
-    if (prevProps.location !== this.props.location) this.load();
+  componentDidUpdate(prevProps, prevState) {
+    const previous = prevProps.location;
+    const { location } = this.props;
+    // 下载分享图或恢复本地档时，画布仍显示上一帧，暂不接收鼠标和触摸。
+    if (
+      prevState.restoringLocal !== this.state.restoringLocal ||
+      prevState.currentSubmission !== this.state.currentSubmission
+    ) {
+      document.querySelector(".stage").inert =
+        this.state.restoringLocal && !this.state.currentSubmission;
+    }
+    if (window.inkOffline || previous === location) return;
+    finishStroke();
+    // 前进、后退不会触发链接点击。按离开前的地址保存最后一笔，再暂停画布。
+    if (
+      previous.pathname === "/" &&
+      !previous.hash &&
+      (location.pathname !== "/" || location.hash)
+    ) {
+      saveProgress(undefined, undefined, previous);
+      this.localPaused =
+        this.state.panel || this.state.submissionMenuOpen
+          ? this.state.wasPaused
+          : this.state.paused;
+    }
+    this.load();
   }
   togglePause() {
     window.paused = !this.state.paused;
@@ -372,13 +391,28 @@ class Index extends React.Component {
     const { location, history } = this.props;
     if (window.inkOffline || this.loadLocation === location) return;
     this.loadLocation = location;
-    if (this.state.challenge) exitChallenge();
+    if (this.state.challenge) {
+      exitChallenge();
+      // 后退离开关卡时，以自由画布的暂停状态为准。
+      this.localPaused = window.paused;
+    }
+    // 浏览器后退也会切图，不能让原页面的操作面板作用到下一幅作品。
+    if (this.state.panel || this.state.submissionMenuOpen)
+      this.setState({ panel: null, preview: null, submissionMenuOpen: false });
     if (location.pathname !== "/") {
       this.pause();
       return;
     }
     const id = location.hash.slice(1);
     if (!id) {
+      if (this.localPaused !== undefined) {
+        restoreGalleryWorld();
+        if (this.localPaused) this.pause();
+        else this.play();
+        this.localPaused = undefined;
+        this.setState({ restoringLocal: false, currentSubmission: null });
+        return;
+      }
       // 直达分享链接也可能有本地进度。恢复完成前禁止把作品写进本地地图。
       if (!this.state.restoringLocal) return;
       const record = await lastWorld();
@@ -393,7 +427,9 @@ class Index extends React.Component {
       const response = await fetch(functions._url(`api/creations/${id}`));
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-      if (!data?.id) throw new Error("submission not found");
+      if (!data?.id || typeof data.id !== "string")
+        throw new Error("submission not found");
+      if (typeof data.title !== "string") data.title = "";
       if (this.props.location !== location) return;
       const url = await storage
         .refFromURL(
@@ -422,11 +458,11 @@ class Index extends React.Component {
       ctx.setTransform(0, 1, 1, 0, 0, 0);
       ctx.drawImage(img, 0, 0);
       const cells = ctx.getImageData(0, 0, 300, 300).data;
-      if (this.state.mapWidth !== 300) changeWorld(300);
-      window.stopboot = true;
-      reset();
-      new Uint8Array(memory.buffer, universe.cells(), cells.length).set(cells);
-      remember(true);
+      // 分享图也要校验材料和复制来源，整张检查通过后再替换本地画布。
+      for (let i = 0; i < cells.length; i += 4) {
+        if (unknownMaterial(cells, i, 19)) throw new Error("invalid material");
+      }
+      openSharedWorld(cells, this.localPaused);
       this.pause();
       this.setState({
         currentSubmission: { id, data },
@@ -503,6 +539,7 @@ class Index extends React.Component {
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { pixel, panel, mapWidth, switching } = this.state;
+    const loading = this.state.restoringLocal && !currentSubmission;
     const { lifeTool, lifeNotice } = this.state;
     const { challenge, won, goalText } = this.state;
     const next = challenge && challenges[challenges.indexOf(challenge) + 1];
@@ -550,10 +587,10 @@ class Index extends React.Component {
             )}
             {community && (
               <>
-                <Link to="/browse/" onClick={() => saveProgress()}>
-                  画廊
-                </Link>
-                <button onClick={() => this.upload()}>发布</button>
+                <Link to="/browse/">画廊</Link>
+                <button disabled={loading} onClick={() => this.upload()}>
+                  {loading ? "载入中" : "发布"}
+                </button>
               </>
             )}
             {!window.inkOffline && this.props.location.hash && (
@@ -597,7 +634,11 @@ class Index extends React.Component {
                 地图
               </button>
             )}
-            <button id="save" onClick={() => this.showPanel("save")}>
+            <button
+              id="save"
+              disabled={loading}
+              onClick={() => this.showPanel("save")}
+            >
               保存
             </button>
             <button id="help" onClick={() => this.showPanel("help")}>
@@ -605,7 +646,7 @@ class Index extends React.Component {
             </button>
           </nav>
         </header>
-        <div className="bar">
+        <div className="bar" inert={loading ? "" : undefined}>
           <button
             id="pause"
             aria-pressed={paused}
@@ -634,7 +675,7 @@ class Index extends React.Component {
             onSize={(event, index) => this.setSize(event, index)}
           />
         </div>
-        <aside>
+        <aside inert={loading ? "" : undefined}>
           {challenge ? (
             <div className="heading challenge-heading">
               <h2>{challenge.name}</h2>

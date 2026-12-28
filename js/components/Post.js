@@ -16,6 +16,9 @@ export function Post({
 }) {
   let [nextPost, setNextPost] = useState(null);
   let [childrenPosts, setChildrenPosts] = useState(null);
+  // 旧作品可能没有标题，仍可查看图片和衍生作品。
+  const title =
+    typeof submission.data.title === "string" ? submission.data.title : "";
   let displayTime = new Date(submission.data.timestamp).toLocaleDateString("zh-CN");
   let msAgo =
     new Date().getTime() - new Date(submission.data.timestamp).getTime();
@@ -34,8 +37,9 @@ export function Post({
         },
       }
     )
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (typeof data?.id !== "string") return;
         // detail endpoint returns the 32-char data_id; list posts use the 20-char public id
         const id = data.id.slice(0, 20);
         setNextPost({ id, data });
@@ -51,17 +55,20 @@ export function Post({
         "Content-Type": "application/json",
       },
     })
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!Array.isArray(data)) return;
-        const children = data.filter(({ id }) => id !== redundent_child_id);
+        const children = data.filter(
+          (item) => validPost(item) && item.id !== redundent_child_id
+        );
         setChildrenPosts(children);
         if (checkVotes) checkVotes(children.map(({ id }) => id));
       })
       .catch((e) => console.error(e));
   }
 
-  const hasParent = submission.data?.parent_id;
+  const hasParent =
+    typeof submission.data.parent_id === "string" && submission.data.parent_id;
   // browseVotes[id] is `true` for posts liked before this session, or the
   // updated score for posts liked during it.
   const vote = browseVotes[submission.id];
@@ -95,7 +102,7 @@ export function Post({
         >
           <img
             src={`${storageUrl}${submission.data.id}.png?alt=media`}
-            alt={submission.data.title || "查看作品"}
+            alt={title || "查看作品"}
           />
         </Link>
         <div style={{ width: "50%" }}>
@@ -113,12 +120,12 @@ export function Post({
             style={{
               flexGrow: 1,
               wordWrap: "break-word",
-              fontSize: submission.data.title.length > 130 ? " 1.0em" : "1.1em",
+              fontSize: title.length > 130 ? " 1.0em" : "1.1em",
               //   marginTop: hasParent ? 35 : 0,
             }}
           >
             {hasParent && <span className="blocker" />}
-            <HyperText text={submission.data.title} />
+            <HyperText text={title} />
           </h3>
           <span className="bottom-row">
             <span>{displayTime} </span>
@@ -165,5 +172,15 @@ export function Post({
           />
         ))}
     </div>
+  );
+}
+
+// 列表和衍生作品都依赖公开编号及图片编号，单条记录缺失时跳过它。
+export function validPost(item) {
+  return (
+    typeof item?.id === "string" &&
+    item.id.length > 0 &&
+    typeof item.data?.id === "string" &&
+    item.data.id.length > 0
   );
 }
