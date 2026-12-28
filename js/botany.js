@@ -15,19 +15,39 @@ const pigments = {
   white: "#fff7e2",
 };
 
-// 同纸面一起入夜，保留淡彩的明暗层次。
-function palette(time) {
+// 重彩用石绿和松烟压深叶面，桃花与荷花的亮部保留暖色。
+const mineral = {
+  bark: "#321b23",
+  umber: "#bb5729",
+  ink: "#101c26",
+  pine: "#054640",
+  jade: "#078b72",
+  grass: "#82af44",
+  moss: "#eed377",
+  gold: "#ff961a",
+  rose: "#ba0e31",
+  blush: "#ff5149",
+  pearl: "#ffd5ae",
+  white: "#fff9dd",
+};
+
+// 两种画风共用昼夜变化。
+function palette(time, rich) {
+  const source = rich ? mineral : pigments;
   const night = limit(0.5 + Math.cos(time * turn) * 2);
-  if (!night) return pigments;
+  if (!night) return source;
   const colors = {};
-  for (const name in pigments) {
-    const hex = pigments[name];
+  for (const name in source) {
+    const hex = source[name];
+    // 月色照亮花瓣和露珠，深色枝叶仍随夜幕变暗。
+    const lit = rich && ["pearl", "white", "blush", "gold"].includes(name);
+    const dim = lit ? night * 0.43 : night;
     colors[name] =
       "#" +
       [0.48, 0.32, 0.15]
         .map((weight, i) => {
           const channel = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
-          return Math.round(channel * (1 - weight * night))
+          return Math.round(channel * (1 - weight * dim))
             .toString(16)
             .padStart(2, "0");
         })
@@ -71,7 +91,7 @@ function brushes(ctx) {
 }
 
 // 同一幅画里的上千朵小花和松针只描一遍，再按每簇大小盖印。
-function stamp(color, season, pine, snow) {
+function stamp(color, season, pine, snow, rich) {
   const paper = document.createElement("canvas");
   paper.width = paper.height = 48;
   const { ctx, dot, brush } = brushes(
@@ -80,6 +100,7 @@ function stamp(color, season, pine, snow) {
   ctx.translate(24, 24);
   ctx.scale(16, 16);
   if (pine) {
+    if (rich) dot(-0.08, 0.23, 1.12, 0.56, color.ink + "df", 0.09);
     dot(0, 0, 1.12, 0.74, color.pine + "9a");
     for (let j = -4; j <= 4; j++) {
       const a = j * 0.42;
@@ -99,6 +120,16 @@ function stamp(color, season, pine, snow) {
       0.41,
       (season === 3 ? color.white : color.grass) + "60"
     );
+    // 先压一层松烟，再沿针束向上挑染松绿，让树冠呈现深浅错落的层次。
+    if (rich) {
+      for (let i = -5; i <= 5; i++) {
+        const length = i % 2 ? 1.45 : 1.18;
+        const dx = Math.sin(i * 0.31) * length;
+        const dy = -Math.cos(i * 0.31) * length;
+        brush(0, 0.17, dx, dy, 0.14, i % 2 ? color.ink : color.jade, 0.12);
+        if (i % 3) brush(0, 0.07, dx * 0.94, dy, 0.052, color.moss, 0.11);
+      }
+    }
     // 把积雪画在松针印模的上沿，让每簇针叶随枝条长大、覆雪。
     if (snow) {
       ctx.globalAlpha = snow;
@@ -110,6 +141,8 @@ function stamp(color, season, pine, snow) {
     dot(0, 0, 1.3, 1.15, color.blush + "51", 0.37);
     for (let p = 0; p < 5; p++) {
       const a = (p * turn) / 5 + 0.33;
+      if (rich)
+        dot(Math.cos(a) * 0.61, Math.sin(a) * 0.61, 0.71, 0.53, color.rose, a);
       dot(
         Math.cos(a) * 0.6,
         Math.sin(a) * 0.6,
@@ -120,14 +153,20 @@ function stamp(color, season, pine, snow) {
       );
     }
     dot(0, 0, 0.35, 0.33, color.rose + "d9");
+    if (rich) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i * turn) / 6;
+        dot(Math.cos(a) * 0.29, Math.sin(a) * 0.29, 0.08, 0.08, color.moss);
+      }
+    }
     dot(-0.12, -0.15, 0.1, 0.13, color.gold);
   }
   return paper;
 }
 
-export function drawPlants(ctx, life, weather) {
+export function drawPlants(ctx, life, weather, rich = false) {
   const season = weather.mode === "off" ? 0 : weather.season;
-  const color = palette(weather.mode === "off" ? 0.5 : weather.time);
+  const color = palette(weather.mode === "off" ? 0.5 : weather.time, rich);
   const height = { pine: 0.92, bamboo: 0.92, peach: 0.82, lotus: 1 };
   // 每株各自用种子定形，落叶与开花都不会挪动枝条。
   let seed;
@@ -136,7 +175,16 @@ export function drawPlants(ctx, life, weather) {
     return seed / 4294967296;
   }
 
-  const tools = { ...brushes(ctx), random, color, season, snow: weather.snow };
+  const tools = {
+    ...brushes(ctx),
+    random,
+    color,
+    season,
+    rich,
+    snow: weather.snow,
+    tick: life.tick,
+    wind: weather.wind || 0,
+  };
   const { dot, brush } = tools;
   for (const plant of life.plants) {
     const { x, y, kind, growth, bloom, health } = plant;
@@ -149,6 +197,7 @@ export function drawPlants(ctx, life, weather) {
     ctx.lineCap = "round";
     const size = (0.08 + 0.92 * growth) * (0.94 + random() * 0.1);
     const direction = random() < 0.5 ? 1 : -1;
+    tools.direction = direction;
     // 子叶与新枝交替显现，刚落下的种子也能看清。
     if (growth < 0.22) {
       ctx.globalAlpha *= limit((0.22 - growth) / 0.08);
@@ -159,6 +208,12 @@ export function drawPlants(ctx, life, weather) {
     }
     if (growth > 0.06) {
       ctx.globalAlpha = opacity * limit((growth - 0.06) / 0.08);
+      // 根部固定在真实落点，越靠近枝梢随风倾斜得越明显。
+      if (rich && tools.wind) {
+        const sway = Math.sin(life.tick * 0.07 + (seed % 37));
+        const flex = kind === "pine" ? 0.026 : kind === "peach" ? 0.045 : 0.07;
+        ctx.transform(1, 0, -tools.wind * flex * (1 + sway * 0.63), 1, 0, 0);
+      }
       ctx.scale(
         direction * size * (0.84 + 0.32 * random()),
         size * height[kind]
@@ -176,9 +231,9 @@ export function drawPlants(ctx, life, weather) {
 function tree(tools, pine) {
   const { ctx, random, brush, dot, color, season } = tools;
   if (pine && !tools.needles)
-    tools.needles = stamp(color, season, true, tools.snow);
+    tools.needles = stamp(color, season, true, tools.snow, tools.rich);
   if (!pine && tools.bloom && !tools.flower)
-    tools.flower = stamp(color, season, false);
+    tools.flower = stamp(color, season, false, 0, tools.rich);
   const trunk = pine
     ? "M-10 .5Q-2 -2 -5 -15L1 -25Q2 -30 .5 -35L5.8 -43L4 -51L10 -63L5.8 -51L8 -42L3.4 -35Q5 -31 5 -23L-.6 -14Q-.5 -2 8 0L2 -.3L4 .9Z"
     : "M-9 .5Q1 -1 .7 -13L-2 -23L-9 -34L-3 -42L-7 -51L-1 -60L-5 -51L-.6 -42L-5.6 -34L2 -24Q7 -14 4 -6Q4 -2 9 0L1 -1L-3 .7Z";
@@ -204,12 +259,21 @@ function tree(tools, pine) {
   ctx.fillStyle = wood;
   const outline = new Path2D(trunk);
   ctx.fill(outline);
+  if (tools.rich) {
+    ctx.lineWidth = 0.62;
+    ctx.strokeStyle = color.ink;
+    ctx.stroke(outline);
+  }
   const sign = pine ? -1 : 1;
   ctx.save();
   ctx.clip(outline);
   brush(-1, -0.5, sign * 3, -14, 2.1, color.umber + "c0", sign * 2.8);
   brush(-0.4, 0, sign * 2, -11, 0.42, color.moss + "78", sign * 2.6);
   brush(sign * 3, -14, -sign * (pine ? 6 : 3), -10, 2, color.umber + "b9");
+  if (tools.rich) {
+    brush(sign * 1.6, -1, sign * 1.3, -10, 0.65, color.moss, sign * 1.5);
+    brush(sign * 3, -15, -sign * (pine ? 5 : 3), -9, 0.45, color.pearl);
+  }
   for (let i = 0; i < 8; i++) {
     dot(
       sign * (random() * 4),
@@ -288,6 +352,8 @@ function peachTwig(tools, x, y, dx, dy) {
       if (r < bloom) {
         const radius = (0.9 + r * 1.65) * 1.5;
         ctx.drawImage(flower, px - radius, py - radius, radius * 2, radius * 2);
+        if (tools.rich && season === 0 && r < bloom * 0.052)
+          fallingPetal(tools, px, py, r);
       } else if (season !== 3 && r < live * (season === 2 ? 0.57 : 1)) {
         brush(
           px,
@@ -308,7 +374,7 @@ function peachTwig(tools, x, y, dx, dy) {
 }
 
 // 竹节向两侧错开，失水时缩短竹叶，保留枝干。
-function bamboo({ random, dot, brush, color, live, stroke }) {
+function bamboo({ random, dot, brush, color, live, stroke, rich }) {
   for (const lean of [-1, 1, 0]) {
     const stem = live > 0.25 ? (lean ? color.jade : color.pine) : color.umber;
     const step = lean === 0 ? 9 : 5 + random() * 3;
@@ -317,6 +383,7 @@ function bamboo({ random, dot, brush, color, live, stroke }) {
     for (let i = 0; i < 7; i++) {
       const dx = lean * (1 + i * 0.37) + random() - 0.5;
       const w = (lean ? 1.6 : 2.2) - i * 0.16;
+      if (rich) stroke(x, y, dx, -step, w * 1.18, color.ink);
       stroke(x, y, dx, -step, w * 0.82, stem);
       brush(x - w * 0.23, y, dx, -step, w * 0.24, color.moss + "aa");
       x += dx;
@@ -332,22 +399,33 @@ function bamboo({ random, dot, brush, color, live, stroke }) {
         const length = (5 + random() * 6) * live;
         const angle = -1.3 + t * 1.7 + (j % 2 ? 0.6 : -0.7) + random() * 0.7;
         const shade = random();
-        if (length > 0.5)
+        if (length > 0.5) {
+          const sx = x + spread * t;
+          const sy = y + lift * t - 5 * t * (1 - t);
+          const vx = side * Math.cos(angle) * length;
+          const vy = Math.sin(angle) * length;
           brush(
-            x + spread * t,
-            y + lift * t - 5 * t * (1 - t),
-            side * Math.cos(angle) * length,
-            Math.sin(angle) * length,
+            sx,
+            sy,
+            vx,
+            vy,
             (1.2 + shade) * Math.sqrt(live),
             shade > 0.5 ? color.pine + "dd" : color.jade + "cf",
             -side * length * 0.28
           );
+          if (rich) {
+            const vein = j % 3 ? color.ink : color.moss;
+            brush(sx, sy, vx, vy, 0.34, vein, -side * length * 0.3);
+          }
+        }
       }
     }
   }
 }
 
-function lotus({ random, dot, brush, color, live, bloom, stroke, season }) {
+function lotus(tools) {
+  const { random, dot, brush, color, live, bloom, stroke, season, rich } =
+    tools;
   const stem = live > 0.25 ? color.jade : color.umber;
   for (const [x, y, w] of [
     [-9, -10, 8],
@@ -357,6 +435,7 @@ function lotus({ random, dot, brush, color, live, bloom, stroke, season }) {
     stroke(0, 0, x, y, 0.58, stem, 1.4);
     const radius = w * (0.36 + 0.64 * live);
     const leaf = live > 0.25 ? (x > 0 ? color.jade : color.pine) : color.umber;
+    if (rich) dot(x, y + 0.4, radius * 1.08, radius * 0.44, color.ink);
     dot(x, y, radius, radius * 0.36, leaf + "d9");
     for (let i = 0; i < 13; i++) {
       const a = (i * turn) / 13;
@@ -373,6 +452,11 @@ function lotus({ random, dot, brush, color, live, bloom, stroke, season }) {
       brush(x, y, dx, dy, 0.32, color.moss + "a9");
     }
     dot(x, y, 0.8, 0.36, color.moss);
+    if (rich && live > 0.25) {
+      brush(x - radius, y, radius, -radius * 0.37, 0.56, color.grass, -1.4);
+      dot(x + radius * 0.31, y - 1, 0.8, 0.55, color.white);
+      dot(x + radius * 0.55, y - 0.65, 0.3, 0.25, color.white);
+    }
   }
   const x = random() * 5;
   stroke(0, 0, x, -19, 0.66, stem, 1.5);
@@ -398,6 +482,7 @@ function lotus({ random, dot, brush, color, live, bloom, stroke, season }) {
     brush(x, -18, dx, dy, 3.3, color.rose + "d9", i * 0.58);
     brush(x, -18, dx * 0.98, dy * 0.91, 2.8, color.blush, i * 0.48);
     brush(x, -18, dx * 0.91, dy * 0.72, 2, color.pearl + "c7", i * 0.44);
+    if (rich) brush(x, -18, dx * 0.86, dy * 0.91, 0.53, color.white, i * 0.51);
   }
   for (const side of [-1, 1]) {
     brush(x, -17, side * 6.5 * bloom, -2.6, 2.6, color.rose + "cf", side * 2.5);
@@ -442,4 +527,18 @@ function branchStroke(ctx, x, y, dx, dy, bend, width, tip, ink) {
   ctx.lineTo(tx - bx, ty - by);
   ctx.quadraticCurveTo(cx - mx, cy - my, x - ax, y - ay);
   ctx.fill();
+}
+
+// 从实际开放的花朵起落，以模拟步数决定飘移和翻面。暂停或读档后花瓣不会跳动。
+function fallingPetal({ ctx, dot, color, tick, wind, direction }, x, y, seed) {
+  const age = (tick / (120 + seed * 700) + seed * 187) % 1;
+  const spin = turn * (age * 1.7 + seed * 41);
+  // 树冠可左右镜像，落花的去向始终跟随画布上的风。
+  const dx = Math.sin(spin) * 4 + age * (wind * 42 * direction + 9);
+  const dy = -y * age * 0.99 + Math.sin(spin * 2) * 0.7;
+  const opacity = ctx.globalAlpha;
+  ctx.globalAlpha *= limit((1 - age) * 4);
+  dot(x + dx, y + dy, 1.75, 0.58 + Math.sin(spin) * 0.28, color.rose, spin);
+  dot(x + dx, y + dy - 0.3, 1.49, 0.42, color.blush, spin);
+  ctx.globalAlpha = opacity;
 }

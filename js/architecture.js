@@ -22,6 +22,8 @@ const bounds = {
 };
 const limit = 16;
 const turn = Math.PI * 2;
+// 瓦垄、桥栏、水斗的笔画数量固定。转动与位移沿用画布变换，复用原路径。
+const buildingPaths = new Map();
 
 export function createBuildings(saved, width = 300, height = 300) {
   if (!Array.isArray(saved)) return [];
@@ -149,24 +151,31 @@ export function stepBuildings(buildings, cells, width, height) {
 }
 
 // 建筑沿用沙盘坐标。晨昏只改变墨色和灯光，避免切换时辰后屋檐晃动。
-export function drawBuildings(ctx, buildings, weather) {
+export function drawBuildings(ctx, buildings, weather, rich = false) {
   const night =
     weather.mode === "off"
       ? 0
       : Math.max(0, Math.min(1, 0.5 + 2 * Math.cos(weather.time * turn)));
-  const ink = "#253c3b";
-  const timber = "#6b3f30";
-  const cinnabar = "#a33926";
-  const gold = "#cf9946";
-  const stone = `rgb(${195 - 65 * night},${188 - 44 * night},${
-    165 - 25 * night
-  })`;
-  const tile = `rgb(${83 - 31 * night},${102 - 31 * night},${97 - 24 * night})`;
-  const light = `rgb(${236 + 13 * night},${213 - 33 * night},${
-    158 - 68 * night
-  })`;
+  // 重彩用石绿釉瓦与朱漆梁柱，夜里压低瓦石的明度，窗格仍透出灯色。
+  const ink = rich ? "#101c27" : "#253c3b";
+  const timber = rich ? "#48201c" : "#6b3f30";
+  const cinnabar = rich ? "#d43a19" : "#a33926";
+  const gold = rich ? "#efa936" : "#cf9946";
+  const stone = rich
+    ? `rgb(${221 - 114 * night},${195 - 71 * night},${142 - 16 * night})`
+    : `rgb(${195 - 65 * night},${188 - 44 * night},${165 - 25 * night})`;
+  const tile = rich
+    ? `rgb(${27 - 9 * night},${121 - 59 * night},${114 - 42 * night})`
+    : `rgb(${83 - 31 * night},${102 - 31 * night},${97 - 24 * night})`;
+  const light = rich
+    ? `rgb(255,${224 - 51 * night},${134 - 69 * night})`
+    : `rgb(${236 + 13 * night},${213 - 33 * night},${158 - 68 * night})`;
   function paint(path, fill, stroke, weight = 0.45) {
-    const shape = new Path2D(path);
+    let shape = buildingPaths.get(path);
+    if (!shape) {
+      shape = new Path2D(path);
+      buildingPaths.set(path, shape);
+    }
     if (fill) {
       ctx.fillStyle = fill;
       ctx.fill(shape);
@@ -201,6 +210,14 @@ export function drawBuildings(ctx, buildings, weather) {
     dot(x - 0.55, y, 1.13, 2.4, night > 0.5 ? "#ffe494" : "#e76836");
     dot(x, y + 2.6, 1.05, 0.42, timber);
     dot(x, y - 2.6, 1.05, 0.42, timber);
+    if (rich) {
+      ctx.save();
+      ctx.translate(x, y);
+      paint("M-1.3 -2.4Q-3 0 -1.3 2.4M1 -2.4Q3 0 1 2.4", null, "#831907", 0.65);
+      paint("M0 3.7L.8 7L-.2 6L-.7 7Z", cinnabar);
+      dot(-0.6, -0.6, 0.55, 1.28, light);
+      ctx.restore();
+    }
   }
   // 檐口两端上挑，瓦垄从正脊向两侧放开，檐下用深墨压一道阴影。
   function roof(y, scale, top) {
@@ -210,7 +227,7 @@ export function drawBuildings(ctx, buildings, weather) {
     const glaze = ctx.createLinearGradient(0, -17, 0, 1);
     glaze.addColorStop(0, ink);
     glaze.addColorStop(0.6, tile);
-    glaze.addColorStop(1, "#203131");
+    glaze.addColorStop(1, rich ? ink : "#203131");
     paint(
       "M-29 -8Q-14 -3 0 -17Q14 -3 29 -8Q22 1 0 1Q-22 1 -29 -8",
       glaze,
@@ -240,6 +257,22 @@ export function drawBuildings(ctx, buildings, weather) {
     paint("M-18 .3H18M-14 2H14", null, timber, 1.1);
     paint("M-16 .7H16", null, gold, 0.51);
     paint("M-16 1L-13 5L-9 2H-13ZM16 1L13 5L9 2H13Z", timber);
+    if (rich) {
+      // 瓦脊挑出飞白，斗拱和檐铃成对落在檐下；后画的雪只盖住脊线。
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        paint("M0 -16Q11 -4 25 -7Q12 -3 0 -16M9 -9L19 -5L15 -5Z", "#f6d787");
+        paint(
+          "M1 -14Q0 -10 3 -5L2 -5ZM6 -10L11 -4L8 -6ZM18 -6L22 -4L20 -4Z",
+          "#a7efe1a8"
+        );
+        paint("M1 -.3H11L14 -1L19 -1L10 .8H3ZM10 2L14 2L13 4Z", cinnabar);
+        paint("M24 -4V-.6M21 -5Q28 -3 29 -10", null, ink, 0.66);
+        paint("M24 -1L22.9 1H25.1Z", gold, ink, 0.38);
+        ctx.restore();
+      }
+    }
     // 雪沿瓦脊堆起，檐口留出深色瓦纹和不齐的雪边。
     if (weather.snow) {
       ctx.save();
@@ -343,6 +376,16 @@ export function drawBuildings(ctx, buildings, weather) {
     rock.addColorStop(1, ink);
     paint("M-42 2V-6Q0 -31 42 -6V2H27Q0 -27 -27 2Z", rock, ink, 0.9);
     paint("M-27 2Q0 -27 27 2H23Q0 -22 -22 2Z", tile, ink, 0.65);
+    if (rich) {
+      // 拱洞内收墨，石阶上的断线和向阳侧的金边沿桥面弧度起伏。
+      paint("M-41 -5Q0 -30 41 -5L38 -3Q-2 -28 -41 -5", "#fff1adbc");
+      paint("M-27 2Q0 -27 27 2Q2 -24 -21 -1L-25 2Z", ink);
+      paint("M-40 -9Q0 -33.5 40 -9", null, cinnabar, 0.72);
+      paint(
+        "M-39 -2L-28 -5L-33 -2ZM-20 -9L-11 -13L-18 -9ZM2 -15L12 -13L9 -13ZM28 -4L39 0L30 -2Z",
+        "#fff0c9bc"
+      );
+    }
     for (let i = -6; i <= 6; i++) {
       const x = i * 4.6;
       const y = -12.5 + x * x * 0.019;
@@ -354,7 +397,7 @@ export function drawBuildings(ctx, buildings, weather) {
       const x = i * 7;
       const y = -18.5 + 12.5 * (i / 6) ** 2;
       paint(`M${x} ${y}v-6`, null, ink, 1.35);
-      dot(x, y - 6, 1, 1.1, stone);
+      dot(x, y - 6, 1, 1.1, rich ? gold : stone);
     }
     for (let n of [-1, 1]) {
       ctx.fillStyle = tile;
@@ -382,6 +425,11 @@ export function drawBuildings(ctx, buildings, weather) {
       ctx.rotate(turn / 15);
       paint("M0 0L-2 -15L4 -17M0 0L3 -14", null, timber, 0.78);
       paint("M-2 -15L-2 -18L3 -17L2 -15Z", gold, timber, 0.68);
+      // 水斗与轮辐的朱漆和磨痕随轮身转动，不额外推进水车。
+      if (rich) {
+        paint("M-1.7 -17.7L2.7 -16.8L1.8 -15.3H-1.7Z", cinnabar);
+        paint("M0 0L-2 -14L-1.3 -12ZM-1.7 -17.5L2 -16.8H-1.7Z", "#ffdc8f");
+      }
       dot(-2, -15, 0.48, 0.48, stone);
     }
     for (const r of [12, 15]) {

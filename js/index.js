@@ -116,6 +116,7 @@ const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
     fps.render(); // new
     // 天气与生态共用时钟。两者都为空时，保留原有沙盘的开销。
+    const rich = window.UI?.state.art === "rich" && !isBench;
     const active = weather.mode !== "off";
     const drifting =
       !!life.leaves && weather.mode === "wind" && weather.season === 2;
@@ -148,7 +149,13 @@ const renderLoop = (now = performance.now()) => {
         if (grow) stepPlants(life, cells, width, height, weather);
         if (life.animals.length)
           stepAnimals(life, cells, width, height, weather);
-        drawLife(grow, life.animals.length > 0);
+        // 风动与落花只提高笔触的刷新频率，植物仍按原来每五次更新生长。
+        const swaying =
+          rich &&
+          life.plants.length &&
+          (weather.wind ||
+            (weather.season === 0 && life.plants.some((p) => p.kind === "peach")));
+        drawLife(swaying ? life.tick % 3 === 0 : grow, life.animals.length > 0);
         if (freeGame && life.tick % 5 === 0) checkGoal(cells);
       }
     }
@@ -486,13 +493,15 @@ function drawLife(plants = true, animals = true) {
     const ctx = plantCanvas.getContext("2d");
     ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    if (life.plants.length) drawPlants(ctx, life, weather);
+    if (life.plants.length)
+      drawPlants(ctx, life, weather, window.UI.state.art === "rich");
   }
   if (animals) {
     const ctx = lifeCanvas.getContext("2d");
     ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    if (life.animals.length) drawAnimals(ctx, life, weather);
+    if (life.animals.length)
+      drawAnimals(ctx, life, weather, window.UI.state.art === "rich");
   }
 }
 
@@ -630,12 +639,13 @@ export function showPond(scene) {
 }
 
 function drawVillage() {
+  const rich = window.UI.state.art === "rich";
   const ctx = buildingCanvas.getContext("2d");
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
   // 落叶贴着水面，先画叶片再画桥墩，叶子只能从桥洞里看到。
-  if (life.leaves) drawLeaves(ctx, life);
-  if (buildings.length) drawBuildings(ctx, buildings, weather);
+  if (life.leaves) drawLeaves(ctx, life, rich);
+  if (buildings.length) drawBuildings(ctx, buildings, weather, rich);
 }
 
 // 首次进关时保存自由创作。重试、换关和刷新都不能把关卡写入本地地图。

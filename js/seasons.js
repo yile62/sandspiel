@@ -161,7 +161,7 @@ export function stepLeaves(cells, width, height, weather, life) {
   }
 }
 
-export function drawLeaves(ctx, life) {
+export function drawLeaves(ctx, life, rich = false) {
   for (const p of life.leaves) {
     const tilt = Math.sin(life.tick * 0.11 + p.seed);
     ctx.save();
@@ -169,13 +169,28 @@ export function drawLeaves(ctx, life) {
     ctx.rotate(p.floating ? tilt * 0.1 : tilt * 0.95);
     // 枝梢上的叶片翻卷，触水后贴着水面舒展，叶尖沿用树叶的收锋。
     ctx.scale(1, p.floating ? 0.5 : 0.85 + tilt * 0.15);
-    ctx.fillStyle = p.seed % 5 < 2 ? "#cb442c" : "#dda447";
+    const red = p.seed % 5 < 2;
+    const vermilion = rich ? "#dd3414" : "#cb442c";
+    const gold = rich ? "#f2ad1c" : "#dda447";
+    ctx.fillStyle = red ? vermilion : gold;
     ctx.beginPath();
     ctx.moveTo(-3, 0);
     ctx.quadraticCurveTo(-0.8, -3.2, 3.5, -0.4);
     ctx.quadraticCurveTo(-0.4, 2.8, -3, 0);
+    if (rich) {
+      // 以深色勾边，背光半叶压暗，叶脉随翻卷一同收窄。
+      ctx.lineWidth = 0.72;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#4e1f17";
+      ctx.stroke();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-3, 0);
+      ctx.quadraticCurveTo(-0.4, 2.8, 3.5, -0.4);
+      ctx.fillStyle = red ? "#8f2011" : "#d74c16";
+    }
     ctx.fill();
-    ctx.strokeStyle = "#885738b3";
+    ctx.strokeStyle = rich ? "#ffdc81" : "#885738b3";
     ctx.lineWidth = 0.45;
     ctx.beginPath();
     ctx.moveTo(-4, 0.55);
