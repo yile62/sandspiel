@@ -577,12 +577,10 @@ pub fn update_rocket(cell: Cell, mut api: SandApi) {
     } else if ra > 50 {
         let (dx, dy) = split_dy_dx(cell.ra - 100);
 
-        let nbr = api.get(dx, dy * 2);
-
-        if nbr.species == Species::Empty
-            || nbr.species == Species::Fire
-            || nbr.species == Species::Rocket
-        {
+        // 火箭也会在途中撒下材料，中间格和落点都要畅通，避免穿透薄墙。
+        let passable =
+            |species| matches!(species, Species::Empty | Species::Fire | Species::Rocket);
+        if passable(api.get(dx, dy * 2).species) && passable(api.get(0, dy).species) {
             api.set(0, 0, Cell::new(clone_species));
             api.set(0, dy, Cell::new(clone_species));
 
