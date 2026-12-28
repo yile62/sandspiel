@@ -97,6 +97,7 @@ let universe;
 let fluid;
 let drawSand;
 let saveTimer;
+let firstChange;
 const canvas = document.getElementById("sand-canvas");
 const background = document.getElementById("background");
 const atmosphere = document.getElementById("atmosphere");
@@ -287,11 +288,19 @@ async function startGame() {
   }, 12000);
   document.addEventListener("visibilitychange", () => {
     resetClock();
-    if (document.hidden) saveProgress();
-    else requestRender();
+    if (document.hidden) {
+      finishStroke();
+      saveProgress();
+    } else {
+      requestRender();
+    }
   });
-  window.addEventListener("pagehide", () => saveProgress());
+  window.addEventListener("pagehide", () => {
+    finishStroke();
+    if (saveTimer || !document.hidden) saveProgress();
+  });
   window.addEventListener("beforeunload", () => {
+    finishStroke();
     if (saveTimer) saveProgress();
     keepDraft();
   });
@@ -399,8 +408,13 @@ export function changeWorld(nextWidth, record, level = null) {
 }
 
 export function scheduleSave() {
+  if (freeGame) return;
+  // 合并连续笔画。持续绘制时也定期保存，离开页面前再补上最后一笔。
+  const now = performance.now();
+  if (!saveTimer) firstChange = now;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveProgress(), 350);
+  const delay = Math.min(350, firstChange + 1500 - now);
+  saveTimer = setTimeout(() => saveProgress(), delay);
 }
 
 export function saveProgress(slot, expectedTime, source = location) {
@@ -579,7 +593,7 @@ export function placeLife(x, y) {
         ? "已放置，点「继续」观察变化。"
         : "",
   });
-  saveProgress();
+  scheduleSave();
 }
 
 export function showPond(scene) {

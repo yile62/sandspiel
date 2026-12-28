@@ -1010,6 +1010,7 @@ class Index extends React.Component {
   showPanel(panel) {
     this.panelTrigger = document.activeElement;
     const wasPaused = this.state.paused;
+    finishStroke();
     if (panel === "worlds" || panel === "save") saveProgress();
     this.pause();
     let preview = null;

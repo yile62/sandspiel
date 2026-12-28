@@ -4,14 +4,14 @@ import {
   width,
   remember,
   requestRender,
-  saveProgress,
+  scheduleSave,
   placeLife,
 } from "./index.js";
 import { sizeMap } from "./components/ui";
 import { inViewport } from "./components/viewport";
 import { Species } from "../crate/pkg/sandtable";
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
-import { paints, paintWater } from "./paints";
+import { paints, paintWater, canPaint } from "./paints";
 const canvas = document.getElementById("sand-canvas");
 
 const eventDistance = (a, b) => {
@@ -40,32 +40,32 @@ const sub = (a, b) => {
 };
 
 let painting = false;
+let changed = false;
 let lastPaint = null;
 let repeat = null;
 let pendingTouch = null;
+let pendingTap = null;
 
 canvas.addEventListener("mousedown", (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
-  // 生物每次只投放一个，也不触发先前选中的风笔。
+  // 生物和建筑等松手后再放置，拖动时可以取消。
   if (window.UI.state.lifeTool) {
     event.stopImmediatePropagation();
-    paint(event);
+    pendingTap = event;
     return;
   }
-  remember();
   painting = true;
-  clearInterval(repeat);
-  repeat = window.setInterval(() => paint(event), 100);
-  paint(event);
-  lastPaint = event;
+  smoothPaint(event);
 });
 
 // 松手位置可能在画布外；切出窗口后也要结束当前笔画。
 window.addEventListener(
   "mouseup",
   (event) => {
-    if (event.button === 0) finishStroke();
+    if (event.button !== 0) return;
+    if (pendingTap && isTap(event)) paint(pendingTap);
+    finishStroke();
   },
   true
 );
@@ -92,6 +92,7 @@ document.addEventListener(
 );
 
 canvas.addEventListener("mousemove", (event) => {
+  if (pendingTap && !isTap(event)) pendingTap = null;
   if (!(event.buttons & 1)) {
     if (painting) finishStroke();
     return;
@@ -100,8 +101,9 @@ canvas.addEventListener("mousemove", (event) => {
 });
 
 canvas.addEventListener("mouseleave", (event) => {
+  pendingTap = null;
   clearInterval(repeat);
-  lastPaint = null;
+  if (window.UI.state.selectedElement >= 0) lastPaint = null;
 });
 
 canvas.addEventListener("touchcancel", finishStroke);
@@ -111,17 +113,18 @@ canvas.addEventListener(
   (event) => {
     if (event.cancelable) event.preventDefault();
     finishStroke();
-    if (event.targetTouches.length !== 1) {
+    if (event.touches.length !== 1) {
+      event.stopImmediatePropagation();
+      return;
+    }
+    // 生物等抬指再放，长按或随后加入第二指都不会重复投放。
+    if (window.UI.state.lifeTool) {
+      pendingTap = event.targetTouches[0];
       event.stopImmediatePropagation();
       return;
     }
     // 静止时给第二指留出时间，轻点和明确拖动仍能立即落笔。
     pendingTouch = event.targetTouches[0];
-    // 生物等抬指再放，长按或随后加入第二指都不会重复投放。
-    if (window.UI.state.lifeTool) {
-      event.stopImmediatePropagation();
-      return;
-    }
     repeat = window.setTimeout(beginTouch, 320);
   },
   true
@@ -129,10 +132,8 @@ canvas.addEventListener(
 
 canvas.addEventListener("touchend", (event) => {
   if (event.cancelable) event.preventDefault();
-  if (pendingTouch) {
-    if (window.UI.state.lifeTool) paint(pendingTouch);
-    else beginTouch();
-  }
+  if (pendingTap && isTap(event.changedTouches[0])) paint(pendingTap);
+  if (pendingTouch) beginTouch();
   finishStroke();
 });
 
@@ -141,6 +142,7 @@ canvas.addEventListener(
   (event) => {
     if (event.cancelable) event.preventDefault();
     if (window.UI.state.lifeTool) {
+      if (pendingTap && !isTap(event.targetTouches[0])) pendingTap = null;
       event.stopImmediatePropagation();
       return;
     }
@@ -163,10 +165,25 @@ canvas.addEventListener(
 
 function smoothPaint(event) {
   clearInterval(repeat);
-  let startEvent = { clientX: event.clientX, clientY: event.clientY };
   if (!painting) {
     return;
   }
+  // 风笔只在运行中拖动时生效，轻点和暂停时都不记撤销。
+  if (window.UI.state.selectedElement < 0) {
+    if (
+      !changed &&
+      !window.paused &&
+      lastPaint &&
+      eventDistance(event, lastPaint) > 0 &&
+      inViewport(event)
+    ) {
+      remember();
+      changed = true;
+    }
+    lastPaint = event;
+    return;
+  }
+  let startEvent = { clientX: event.clientX, clientY: event.clientY };
   repeat = window.setInterval(() => paint(event), 100);
   let size = sizeMap[window.UI.state.size];
   let i = 0;
@@ -211,9 +228,22 @@ const paint = (event, view, bounds) => {
   if (window.UI.state.lifeTool) return placeLife(x, y);
   const { selectedElement, size } = window.UI.state;
   if (selectedElement < 0) return;
-  requestRender();
   const diameter = sizeMap[size];
   const paint = paints[selectedElement - 100];
+  // 只在第一处能改变画面的格子前保存整幅撤销快照，后续补点不再扫描。
+  if (!changed) {
+    const cells = new Uint8Array(
+      wasm.memory.buffer,
+      universe.cells(),
+      width * height * 4
+    );
+    if (!canPaint(cells, width, height, x, y, diameter, selectedElement)) {
+      return;
+    }
+    remember();
+    changed = true;
+  }
+  requestRender();
   if (!paint) return universe.paint(x, y, diameter, selectedElement);
   // 墨彩在空处落为有色水滴；洗色只作用于已有的水。
   if (paint.id !== 108) universe.paint(x, y, diameter, Species.Water);
@@ -226,7 +256,6 @@ const paint = (event, view, bounds) => {
 };
 
 function beginTouch() {
-  remember();
   painting = true;
   smoothPaint(pendingTouch);
   pendingTouch = null;
@@ -235,9 +264,21 @@ function beginTouch() {
 export function finishStroke() {
   clearInterval(repeat);
   pendingTouch = null;
+  pendingTap = null;
   if (!painting) return;
   painting = false;
   lastPaint = null;
-  // 暂停时没有定时存档，落笔结束就提交当前画面，不等下一帧。
-  saveProgress();
+  if (!changed) return;
+  changed = false;
+  // 合并连续短笔画的存档，撤销仍然按笔记录。
+  scheduleSave();
+}
+
+function isTap(point) {
+  return (
+    point &&
+    point.identifier === pendingTap.identifier &&
+    eventDistance(pendingTap, point) <= 8 &&
+    inViewport(point)
+  );
 }

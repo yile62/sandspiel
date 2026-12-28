@@ -41,23 +41,58 @@ export function paintWater(cells, width, height, x, y, size, paint) {
         continue;
       const a = cells[i + 1],
         b = cells[i + 2];
+      const color = nextPigment(a, b, paint);
+      if (color === null) continue;
       if (paint.id === 108) {
-        if (b >= 128) {
-          cells[i + 1] = 126 | (a & 1);
-          cells[i + 2] = 0;
-        }
+        cells[i + 1] = 126 | (a & 1);
+        cells[i + 2] = 0;
         continue;
       }
-      // 与引擎一致，流向留在最低位。重复落笔只混色，不覆盖水底的沙石。
-      const previous = (a >> 1) | ((b & 124) << 5);
-      let color = 0;
-      for (let k = 0; k < 3; k++) {
-        const ink = paint.pigment[k];
-        const old = (previous >> (k * 4)) & 15;
-        color |= (b < 128 ? ink : Math.round((old + ink) / 2)) << (k * 4);
-      }
+      // 与引擎一致，流向留在最低位。
       cells[i + 1] = (color << 1) | (a & 1);
       cells[i + 2] = 128 | ((color >> 5) & 124) | (b & 3);
     }
   }
+}
+
+// 预判与实际混色共用同一套舍入规则，颜色不变时返回 null。
+function nextPigment(a, b, paint) {
+  if (paint.id === 108) return b >= 128 ? 0 : null;
+  const previous = (a >> 1) | ((b & 124) << 5);
+  let color = 0;
+  for (let k = 0; k < 3; k++) {
+    const ink = paint.pigment[k];
+    const old = (previous >> (k * 4)) & 15;
+    color |= (b < 128 ? ink : Math.round((old + ink) / 2)) << (k * 4);
+  }
+  return b >= 128 && color === previous ? null : color;
+}
+
+export function canPaint(cells, width, height, x, y, size, element) {
+  const paint = paints[element - 100];
+  const radius = Math.floor(size / 2);
+  // 与引擎的圆形笔尖一致，按列裁剪边界，找到首个可改变的格子就停止。
+  for (
+    let col = Math.max(0, x - radius);
+    col <= Math.min(width - 1, x + radius);
+    col++
+  ) {
+    const dy = Math.floor(Math.sqrt((size * size) / 4 - (col - x) ** 2));
+    const end = Math.min(height - 1, y + dy);
+    for (let row = Math.max(0, y - dy); row <= end; row++) {
+      const i = (col * height + row) * 4;
+      if (cells[i] === Species.Empty) {
+        if (element !== Species.Empty && paint?.id !== 108) return true;
+      } else if (element === Species.Empty) {
+        return true;
+      } else if (
+        paint &&
+        cells[i] === Species.Water &&
+        nextPigment(cells[i + 1], cells[i + 2], paint) !== null
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
