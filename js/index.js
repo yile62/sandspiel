@@ -50,7 +50,13 @@ import { setupChallenge, challengeProgress } from "./challenges";
 import { setupSeason, stepLeaves, drawLeaves } from "./seasons";
 import { createInkEffects } from "./inkEffects";
 import {
-  buildingTools, demolishTool, createBuildings, editBuilding, stepBuildings, drawBuildings,
+  buildingTools,
+  demolishTool,
+  createBuildings,
+  editBuilding,
+  stepBuildings,
+  drawBuildings,
+  coverRoofs,
 } from "./architecture";
 
 
@@ -156,55 +162,64 @@ const renderLoop = (now = performance.now()) => {
     const advance =
       (rich || active || living || buildings.length || freeGame) &&
       (frame + step) % 2 === 0;
-    if (advance) {
-      const cells = new Uint8Array(
-        wasm.memory.buffer,
-        universe.cells(),
-        width * height * 4
-      );
-      const previousSnow = weather.snow;
-      if (active) {
-        stepWeather(weather, cells, width, height, universe.generation(), () =>
-          treeTops(life, cells, width, height, weather.season)
-        );
-        night = drawAtmosphere(atmosphere, weather, width, height);
+    const cells = (advance || buildings.length)
+      ? new Uint8Array(wasm.memory.buffer, universe.cells(), width * height * 4)
+      : null;
+    const roof = buildings.length && coverRoofs(buildings, cells, height);
+    try {
+      if (advance) {
+        const previousSnow = weather.snow;
+        if (active) {
+          stepWeather(weather, cells, width, height, universe.generation(), () =>
+            treeTops(life, cells, width, height, weather.season)
+          );
+          night = drawAtmosphere(atmosphere, weather, width, height);
+        }
+        if (drifting) stepLeaves(cells, width, height, weather, life);
+        // 特效仅读取材料，和落叶共用建筑底层。静水无浪时无需清空重绘。
+        if (rich && !effects) effects = createInkEffects();
+        const splashing = rich && effects.step(cells, width, height, weather.wind);
+        if (buildings.length || drifting || splashing) {
+          const changed =
+            buildings.length &&
+            stepBuildings(buildings, cells, width, height, universe.generation());
+          const snowing = weather.snow !== previousSnow && weather.tick % 5 === 0;
+          if (changed || weather.auto || snowing || drifting || splashing)
+            drawVillage();
+        }
+        if (living || freeGame) {
+          life.tick++;
+          const fireChanged =
+            life.plants.length > 0 &&
+            stepTreeFire(life, cells, width, height, weather, universe.generation());
+          const grow = life.tick % 5 === 0 && life.plants.length > 0;
+          if (grow) stepPlants(life, cells, width, height, weather);
+          if (life.animals.length)
+            stepAnimals(life, cells, width, height, weather);
+          // 风动与落花只提高笔触的刷新频率，植物仍按原来每五次更新生长。
+          const swaying =
+            rich &&
+            life.plants.length &&
+            (weather.wind ||
+              (weather.season === 0 && life.plants.some((p) => p.kind === "peach")));
+          drawLife(
+            fireChanged || (swaying ? life.tick % 3 === 0 : grow),
+            life.animals.length > 0
+          );
+          if (freeGame && life.tick % 5 === 0) checkGoal(cells);
+        }
       }
-      if (drifting) stepLeaves(cells, width, height, weather, life);
-      // 特效仅读取材料，和落叶共用建筑底层。静水无浪时无需清空重绘。
-      if (rich && !effects) effects = createInkEffects();
-      const splashing = rich && effects.step(cells, width, height, weather.wind);
-      if (buildings.length || drifting || splashing) {
-        const turning = buildings.some((b) => b.kind === "wheel");
-        if (turning) stepBuildings(buildings, cells, width, height);
-        const snowing = weather.snow !== previousSnow && weather.tick % 5 === 0;
-        if (turning || weather.auto || snowing || drifting || splashing)
-          drawVillage();
-      }
-      if (living || freeGame) {
-        life.tick++;
-        const fireChanged =
-          life.plants.length > 0 &&
-          stepTreeFire(life, cells, width, height, weather, universe.generation());
-        const grow = life.tick % 5 === 0 && life.plants.length > 0;
-        if (grow) stepPlants(life, cells, width, height, weather);
-        if (life.animals.length)
-          stepAnimals(life, cells, width, height, weather);
-        // 风动与落花只提高笔触的刷新频率，植物仍按原来每五次更新生长。
-        const swaying =
-          rich &&
-          life.plants.length &&
-          (weather.wind ||
-            (weather.season === 0 && life.plants.some((p) => p.kind === "peach")));
-        drawLife(
-          fireChanged || (swaying ? life.tick % 3 === 0 : grow),
-          life.animals.length > 0
-        );
-        if (freeGame && life.tick % 5 === 0) checkGoal(cells);
+      // 让原有冰块和天气使用同一套冻结条件。
+      universe.set_thawing(isThawing(weather));
+      universe.tick();
+    } finally {
+      // 渲染、保存和下一笔都只看到真实材料，拆除建筑也不会留下隐形墙。
+      if (roof) {
+        for (const i of roof) {
+          if (cells[i] === Species.Wall) cells[i] = Species.Empty;
+        }
       }
     }
-    // 让原有冰块和天气使用同一套冻结条件。
-    universe.set_thawing(isThawing(weather));
-    universe.tick();
     fluid.update(advance && active ? weather : null, step === steps);
     if (!rich) effects = null;
   }

@@ -1,4 +1,5 @@
 import { Species } from "../crate/pkg/sandtable";
+import { connected } from "./nature";
 
 export const buildingTools = [
   ["pavilion", "亭台", "#af4030", "点岸边的沙地或石台建亭，夜里檐下亮灯。"],
@@ -22,6 +23,17 @@ const bounds = {
 };
 const limit = 16;
 const turn = Math.PI * 2;
+const burnTime = 120;
+const fallTime = 24;
+const groundMaterials = [
+  Species.Stone,
+  Species.Wall,
+  Species.Sand,
+  Species.Wood,
+  Species.Brick,
+  Species.Soil,
+  Species.Clay,
+];
 // 瓦垄、桥栏、水斗的笔画数量固定。转动与位移沿用画布变换，复用原路径。
 const buildingPaths = new Map();
 
@@ -45,7 +57,27 @@ export function createBuildings(saved, width = 300, height = 300) {
     if (kind === "wheel") {
       if (!Number.isInteger(phase) || phase < 0 || phase >= 360) continue;
       buildings.push({ kind, x, y, phase });
-    } else buildings.push({ kind, x, y });
+    } else {
+      // 撤销与读档保留正在燃烧、倒塌的进度，旧作品默认完好。
+      const b = { kind, x, y };
+      const { burn, fire, damp, fall } = item;
+      if (Number.isInteger(fall) && fall > 0 && fall < fallTime) b.fall = fall;
+      if (
+        Number.isInteger(burn) &&
+        burn > 0 &&
+        burn <= burnTime &&
+        Number.isInteger(fire) &&
+        fire >= 0 &&
+        fire % 2 === 0 &&
+        fire < buildingShape(kind).timber.length
+      ) {
+        b.burn = burn;
+        b.fire = fire;
+      } else if (Number.isInteger(damp) && damp > 0 && damp <= 48) {
+        b.damp = damp;
+      }
+      buildings.push(b);
+    }
   }
   return buildings;
 }
@@ -82,20 +114,13 @@ export function editBuilding(buildings, kind, x, y, cells, width, height) {
   if (row >= height || row < rise || at(row - 1) !== Species.Empty)
     return tool.tip;
   const ground = at(row);
-  const land = [
-    Species.Stone,
-    Species.Wall,
-    Species.Sand,
-    Species.Wood,
-    Species.Brick,
-    Species.Soil,
-    Species.Clay,
-  ].includes(ground);
   const supported =
     ground === Species.Water
       ? kind === "wheel" || kind === "bridge"
-      : land && kind !== "wheel";
+      : groundMaterials.includes(ground) && kind !== "wheel";
   if (!supported) return tool.tip;
+  if (kind === "bridge" && !hasSupport({ kind, x, y: row }, cells, height))
+    return tool.tip;
   if (
     buildings.some(
       (b) =>
@@ -105,28 +130,73 @@ export function editBuilding(buildings, kind, x, y, cells, width, height) {
     )
   )
     return "这里已有建筑，请留出间距。";
+  if (kind === "tower" || kind === "pavilion") {
+    // 只检查屋顶与梁柱实际占用的位置，保留亭下空隙和两侧坡地。
+    const { roof, timber } = buildingShape(kind);
+    const walls = [Species.Wall, Species.Brick, Species.Wood, Species.Glass];
+    for (const points of [roof, timber]) {
+      for (let i = 0; i < points.length; i += 2) {
+        const col = x + points[i];
+        const level = row + points[i + 1];
+        if (walls.includes(cells[(col * height + level) * 4]))
+          return "这里有墙体挡住屋顶或梁柱，请换个位置。";
+      }
+    }
+  }
   buildings.push(
     kind === "wheel" ? { kind, x, y: row, phase: 0 } : { kind, x, y: row }
   );
 }
 
-// 轮下有水才转。每经过一个水斗，将一格原水搬到右侧出水口，不覆盖已有材料。
-export function stepBuildings(buildings, cells, width, height) {
-  for (const b of buildings) {
-    if (b.kind !== "wheel") continue;
+// 建筑按生态时钟更新。静止且完好的建筑不必每帧重绘。
+export function stepBuildings(buildings, cells, width, height, generation = 0) {
+  let changed = false;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (b.kind !== "wheel") {
+      if (
+        !b.fall &&
+        b.kind !== "bridge" &&
+        stepTimber(b, cells, height, generation)
+      )
+        changed = true;
+      // 刚失去地基时允许流沙重新填上空隙，烧断后则无法复原。
+      if (b.burn === burnTime || b.fall >= 6 || !hasSupport(b, cells, height)) {
+        changed = true;
+        b.fall = (b.fall || 0) + 1;
+        if (b.fall === fallTime) {
+          for (let dx = -15; dx <= 15; dx += 3) {
+            const k = ((b.x + dx) * height + b.y - 2) * 4;
+            if (cells[k] === Species.Empty)
+              cells.set(
+                [b.burn ? Species.Ash : Species.Stone, 120, 0, generation],
+                k
+              );
+          }
+          buildings.splice(i--, 1);
+        }
+      } else if (b.fall) {
+        delete b.fall;
+        changed = true;
+      }
+      continue;
+    }
+    // 每经过一个水斗，将一格原水搬到右侧出水口，不覆盖已有材料。
     const { x, y } = b;
     if (x < 5 || x + 24 >= width || y < 26 || y >= height) continue;
     let source = -1;
-    // 逐列向下找水，水斗不能越过冰层舀取下方的水。
+    // 从出水槽高度检查冰层，涨水或冰下留有空隙时也不能隔冰取水。
     for (let col = x - 5; source < 0 && col <= x + 5; col++) {
-      for (let row = y - 1; row <= Math.min(y + 4, height - 1); row++) {
+      for (let row = y - 26; row <= Math.min(y + 4, height - 1); row++) {
         const i = (col * height + row) * 4;
-        if (cells[i] === Species.Empty) continue;
+        if (cells[i] === Species.Ice) break;
+        if (row < y - 1 || cells[i] === Species.Empty) continue;
         if (cells[i] === Species.Water) source = i;
         break;
       }
     }
     if (source < 0) continue;
+    changed = true;
     b.phase = (b.phase + 2) % 360;
     if (b.phase % 24 >= 2) continue;
     // 提水途中或水槽里有遮挡时保留原水，等下一斗再试。
@@ -148,6 +218,7 @@ export function stepBuildings(buildings, cells, width, height) {
     cells.copyWithin(outlet, source, source + 4);
     cells.fill(0, source, source + 4);
   }
+  return changed;
 }
 
 // 建筑沿用沙盘坐标。晨昏只改变墨色和灯光，避免切换时辰后屋檐晃动。
@@ -454,10 +525,155 @@ export function drawBuildings(ctx, buildings, weather, rich = false) {
   for (const b of buildings) {
     ctx.save();
     ctx.translate(b.x, b.y);
+    if (b.fall) {
+      const drop = (b.fall / fallTime) ** 2;
+      ctx.scale(1, 1 - drop);
+      ctx.globalAlpha *= 1 - drop;
+    }
     if (b.kind === "bridge") bridge();
     else if (b.kind === "wheel") wheel(b.phase);
     else hall(b.kind === "tower");
+    if (b.burn) {
+      // 从起火点逐渐烧穿木窗，露出材料层正在蔓延的火苗。
+      const { timber } = buildingShape(b.kind);
+      const x = timber[b.fire];
+      const y = timber[b.fire + 1];
+      const hole = ctx.createRadialGradient(x, y, 0, x, y, 12 + b.burn * 0.6);
+      hole.addColorStop(0, ink + "d0");
+      hole.addColorStop(1, ink + "00");
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = hole;
+      ctx.fillRect(-16, -bounds[b.kind][1], 32, bounds[b.kind][1] - 4);
+    }
     ctx.restore();
   }
   ctx.restore();
+}
+
+// 按画面上的檐高和层宽记录相对坐标，放置、挡雨和木构件受火共用同一轮廓。
+const shapes = new Map();
+function buildingShape(kind) {
+  if (shapes.has(kind)) return shapes.get(kind);
+  const roof = [];
+  const timber = [];
+  if (kind === "bridge") {
+    for (let x = -42; x <= 42; x++)
+      roof.push(x, Math.round(-18.5 + 12.5 * (x / 42) ** 2));
+  } else {
+    const tower = kind === "tower";
+    let floor = -4;
+    for (const eave of tower ? [-25, -44, -60] : [-25]) {
+      const scale = eave === -25 ? 1 : eave === -44 ? 0.85 : 0.7;
+      const edge = Math.floor(29 * scale);
+      for (let x = -edge; x <= edge; x++) {
+        const t = Math.abs(x) / edge;
+        roof.push(x, eave + Math.round(scale * (-17 + 28 * t - 19 * t * t)));
+        // 亭子中间通风，只有柱、梁和栏杆可着火。楼阁另有木窗。
+        const dx = Math.abs(x);
+        if (dx > 14 * scale + 1.5) continue;
+        for (let y = eave; y < floor; y++) {
+          if (
+            tower ||
+            dx >= 14 * scale - 1.5 ||
+            y <= eave + 3 ||
+            (y >= floor - 5 && dx >= 6)
+          )
+            timber.push(x, y);
+        }
+      }
+      floor = eave;
+    }
+  }
+  const shape = { roof, timber };
+  shapes.set(kind, shape);
+  return shape;
+}
+
+// 岸上建筑检查台基下方。桥可以架在水面上，也可以在退水后由两侧的桥墩支撑。
+function hasSupport(b, cells, height) {
+  const bridge = b.kind === "bridge";
+  const span = bridge ? 42 : 18;
+  for (let dx = -span; dx <= span; dx++) {
+    for (let y = b.y; y < Math.min(height, b.y + 3); y++) {
+      const id = cells[((b.x + dx) * height + y) * 4];
+      if (id === Species.Empty) continue;
+      if (
+        bridge &&
+        (id === Species.Water || id === Species.Ice || id === Species.Brine)
+      )
+        return true;
+      if (bridge && Math.abs(dx) < 27) continue;
+      if (groundMaterials.includes(id) || id === Species.Glass) return true;
+    }
+  }
+  return false;
+}
+
+// 从接触点引燃木构件，水浇到梁柱上可灭火。瓦顶和石拱桥不参与燃烧。
+function stepTimber(b, cells, height, generation) {
+  if (b.damp) {
+    if (--b.damp === 0) delete b.damp;
+    return false;
+  }
+  const { timber } = buildingShape(b.kind);
+  let water = 0;
+  for (let i = 0; i < timber.length; i += 2) {
+    const k = ((b.x + timber[i]) * height + b.y + timber[i + 1]) * 4;
+    const id = cells[k];
+    if (id === Species.Empty) continue;
+    if (id === Species.Water || id === Species.Brine) {
+      if (++water < 5) continue;
+      const burning = !!b.burn;
+      delete b.burn;
+      delete b.fire;
+      b.damp = 48;
+      return burning;
+    }
+    if (
+      b.fire === undefined &&
+      (id === Species.Fire ||
+        id === Species.Ember ||
+        id === Species.Lava ||
+        (cells[k + 2] &&
+          (id === Species.Wood || id === Species.Oil || id === Species.Plant)))
+    )
+      b.fire = i;
+  }
+  if (b.fire === undefined) return false;
+  b.burn = (b.burn || 0) + 1;
+  if (b.burn % 3) return false;
+  const radius = 3 + b.burn * 0.6;
+  const source = { x: b.x + timber[b.fire], y: b.y + timber[b.fire + 1] };
+  let left = 8;
+  for (let i = 0; i < timber.length && left; i += 2) {
+    // 跳开相邻的窗格，让火星分散到已烧到的梁柱上。
+    const j = (b.burn * 74 + i * 71) % timber.length;
+    const x = b.x + timber[j];
+    const y = b.y + timber[j + 1];
+    if ((x - source.x) ** 2 + (y - source.y) ** 2 > radius ** 2) continue;
+    const k = (x * height + y) * 4;
+    if (cells[k] !== Species.Empty || !connected(source, x, y, cells, height))
+      continue;
+    cells.set([Species.Fire, 64 + (j % 20), 0, generation], k);
+    left--;
+  }
+  return true;
+}
+
+// 每个材料步只在空处临时挡住沙水。两格厚的斜瓦防止水沿对角缝钻进屋内。
+export function coverRoofs(buildings, cells, height) {
+  const covered = [];
+  for (const b of buildings) {
+    if (b.kind === "wheel" || b.fall >= 6) continue;
+    const { roof } = buildingShape(b.kind);
+    for (let i = 0; i < roof.length; i += 2) {
+      const k = ((b.x + roof[i]) * height + b.y + roof[i + 1]) * 4;
+      for (let j = k; j <= k + 4; j += 4) {
+        if (cells[j] !== Species.Empty) continue;
+        cells[j] = Species.Wall;
+        covered.push(j);
+      }
+    }
+  }
+  return covered;
 }
