@@ -25,6 +25,8 @@ import {
   remember,
   undo,
   showPond,
+  returnOriginal,
+  keepExample,
   startChallenge,
   exitChallenge,
 } from "../index.js";
@@ -106,6 +108,7 @@ class Index extends React.Component {
       paused: false,
       submitting: false,
       mapWidth: 300,
+      tryingExample: false,
       saveWarning: "",
       viewId: 0,
       weatherOn: false,
@@ -409,9 +412,10 @@ class Index extends React.Component {
     const { location, history } = this.props;
     if (window.inkOffline || this.loadLocation === location) return;
     this.loadLocation = location;
-    if (this.state.challenge) {
-      exitChallenge();
-      // 后退离开关卡时，以自由画布的暂停状态为准。
+    if (this.state.challenge || this.state.tryingExample) {
+      if (this.state.challenge) exitChallenge();
+      else returnOriginal();
+      // 后退离开关卡或画例时，以自由画布的暂停状态为准。
       this.localPaused = window.paused;
     }
     // 浏览器后退也会切图，不能让原页面的操作面板作用到下一幅作品。
@@ -567,7 +571,7 @@ class Index extends React.Component {
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { art, panel, mapWidth, switching } = this.state;
-    const { saveWarning } = this.state;
+    const { tryingExample, saveWarning } = this.state;
     const loading = this.state.restoringLocal && !currentSubmission;
     const { lifeTool, lifeNotice } = this.state;
     const { challenge, won, goalText } = this.state;
@@ -589,6 +593,7 @@ class Index extends React.Component {
       : tools;
     const community =
       !challenge &&
+      !tryingExample &&
       !window.inkOffline &&
       mapWidth === 300 &&
       !window.location.pathname.includes("school");
@@ -602,13 +607,23 @@ class Index extends React.Component {
           !this.state.restoringLocal));
     return (
       <React.Fragment>
-        <header>
+        <header className={tryingExample ? "trying-example" : ""}>
           <div className="title">
             <h1>墨里流沙</h1>
             <span className="seal">沙盘</span>
           </div>
 
           <nav>
+            {tryingExample && (
+              <>
+                <button id="example-return" onClick={returnOriginal}>
+                  返回原画
+                </button>
+                <button id="example-keep" onClick={keepExample}>
+                  用作新画
+                </button>
+              </>
+            )}
             {local && (
               <button id="example" onClick={() => this.showPanel("examples")}>
                 画例
@@ -627,7 +642,7 @@ class Index extends React.Component {
                 返回
               </Link>
             )}
-            {local && (
+            {local && !tryingExample && (
               <button
                 id="challenges"
                 onClick={() => this.showPanel("challenges")}
@@ -654,7 +669,7 @@ class Index extends React.Component {
                 天气
               </button>
             )}
-            {local && (
+            {local && !tryingExample && (
               <button
                 id="worlds"
                 title="地图与存档"
@@ -799,7 +814,7 @@ class Index extends React.Component {
               <h2>轻点画布</h2>
               <button
                 id={prefix + "example"}
-                title="替换当前画布，可撤销"
+                title="试画期间保留原画"
                 onClick={() =>
                   showPond(tools === buildingTools ? "village" : "spring")
                 }
@@ -819,9 +834,11 @@ class Index extends React.Component {
             {local && saveWarning ? (
               <button
                 id="save-warning"
-                onClick={() => this.showPanel("worlds")}
+                onClick={tryingExample ? returnOriginal : () => this.showPanel("worlds")}
               >
-                {saveWarning === "conflict"
+                {tryingExample
+                  ? "原画尚未保存，点此返回原画"
+                  : saveWarning === "conflict"
                   ? "其他页面已更新，点此另存副本"
                   : "仅本页保留，关闭会丢失，点此重试"}
               </button>
@@ -882,7 +899,7 @@ class Index extends React.Component {
               ) : panel === "examples" ? (
                 <>
                   <h2>四季画例</h2>
-                  <p>选一幅继续创作，点「撤销」可回到原画。</p>
+                  <p>试画不会覆盖原画。想继续创作并自动保存，点「用作新画」。</p>
                   <div className="map-options season-options">
                     {scenes.map(([id, title, backgroundPosition]) => (
                       <button
@@ -949,7 +966,7 @@ class Index extends React.Component {
                   <a download="墨里流沙.png" href={this.state.preview}>
                     下载图片
                   </a>
-                  {local && (
+                  {local && !tryingExample && (
                     <button
                       className="save-local"
                       onClick={() =>

@@ -114,6 +114,7 @@ const lifeCanvas = document.getElementById("life-canvas");
 let pastStates = [];
 let freeGame = null;
 let galleryGame = null;
+let original = null;
 let goalTicks = 0;
 let life = createLife();
 let buildings = [];
@@ -322,7 +323,10 @@ export function changeWorld(nextWidth, record, level = null) {
   // 按住画布时也可能用键盘切图，先停笔，避免持续落笔画到另一张地图。
   finishStroke();
   const previous = universe;
-  const returning = record && (record === freeGame || record === galleryGame);
+  const returning =
+    record &&
+    (record === freeGame || record === galleryGame || record === original);
+  const tryingExample = !!original && record !== original;
   width = nextWidth;
   height = width === 600 ? 450 : 300;
   universe = returning ? record.world : Universe.new(width, height);
@@ -349,8 +353,12 @@ export function changeWorld(nextWidth, record, level = null) {
     fluid.setUniverse(universe);
     // 从关卡或画廊返回时，让水纹和火光与暂停的浪花、火星停在同一帧。
     drawSand.setUniverse(universe, returning ? record.frame : 0);
-    // 闯关或查看分享时保留原画的引擎和撤销记录，只释放临时画布。
-    if (previous !== freeGame?.world && previous !== galleryGame?.world)
+    // 闯关、查看分享和试画时保留原画的引擎和撤销记录，只释放临时画布。
+    if (
+      previous !== freeGame?.world &&
+      previous !== galleryGame?.world &&
+      previous !== original?.world
+    )
       previous.free();
   } else {
     fluid = startFluid({ universe });
@@ -384,16 +392,19 @@ export function changeWorld(nextWidth, record, level = null) {
       );
       setupChallenge(level, cells, life);
       drawLife();
-    } else if (!galleryGame && (window.inkOffline || previous))
+    } else if (!galleryGame && !tryingExample && (window.inkOffline || previous))
       paintExample(universe);
   }
   const { wasPaused, paused, art, selectedElement, size } = window.UI.state;
-  window.paused = level
-    ? false
-    : record?.paused ?? (previous ? wasPaused : paused);
+  window.paused =
+    level || tryingExample
+      ? false
+      : record?.paused ?? (previous ? wasPaused : paused);
   const first = level?.tools[0];
+  const lifeTool = tryingExample ? window.UI.state.lifeTool : record?.lifeTool;
   window.UI.setState({
     challenge: level,
+    tryingExample,
     saveWarning: saveWarning(width),
     goalText: "",
     won: false,
@@ -410,7 +421,7 @@ export function changeWorld(nextWidth, record, level = null) {
       typeof first === "string"
         ? first
         : [...lifeTools, removeTool, ...buildingTools, demolishTool].find(
-            (item) => item.id === record?.lifeTool
+            (item) => item.id === lifeTool
           )?.id || null,
     panel: null,
     currentSubmission: null,
@@ -421,7 +432,7 @@ export function changeWorld(nextWidth, record, level = null) {
 }
 
 export function scheduleSave() {
-  if (freeGame) return;
+  if (original || freeGame) return;
   // 合并连续笔画。持续绘制时也定期保存，离开页面前再补上最后一笔。
   const now = performance.now();
   if (!saveTimer) firstChange = now;
@@ -441,6 +452,7 @@ export function saveProgress(slot, expectedTime, source = location) {
   if (
     isBench ||
     freeGame ||
+    original ||
     state.challenge ||
     !universe ||
     (!slot && saveWarning(width) === "conflict") ||
@@ -514,7 +526,7 @@ export function remember(clear = false) {
 
 export function undo() {
   // 读档后没有历史记录，不能清掉当前烟雾或重置通关进度。
-  if (!pastStates.length) return;
+  if (!pastStates.length) return returnOriginal();
   goalTicks = 0;
   if (freeGame) window.UI.setState({ won: false, goalText: "" });
   reset(false);
@@ -624,13 +636,23 @@ export function placeLife(x, y) {
 
 export function showPond(scene) {
   window.stopboot = true;
-  // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
-  const { panel, wasPaused } = window.UI.state;
-  resetWithUndo(panel ? wasPaused : window.paused);
+  finishStroke();
+  const { panel, wasPaused, currentSubmission } = window.UI.state;
+  const paused = panel ? wasPaused : window.paused;
+  if (currentSubmission) {
+    // 分享页本身就是临时画布，继续沿用它的撤销记录。
+    resetWithUndo(paused);
+  } else {
+    // 连续切换画例只保留第一幅原画。试画期间不写入原地图的自动档。
+    if (!original) {
+      saveProgress();
+      original = captureWorld(paused);
+    }
+    changeWorld(width);
+  }
   if (scene === "classic") {
     paintExample(universe);
     window.UI.play();
-    scheduleSave();
     return;
   }
   const cells = new Uint8Array(
@@ -706,7 +728,6 @@ export function showPond(scene) {
   }
   setWeather(settings);
   window.UI.play();
-  scheduleSave();
 }
 
 function drawVillage() {
@@ -821,4 +842,22 @@ export function requestRender() {
 // 切图、恢复播放或回到前台时从此刻计时，跳过停下的时间。
 export function resetClock() {
   lastStep = performance.now();
+}
+
+export function returnOriginal() {
+  if (!original) return;
+  changeWorld(original.world.width(), original);
+  original = null;
+}
+
+export function keepExample() {
+  if (!original) return;
+  const message = saveWarning(width)
+    ? "原画尚未保存，替换后无法恢复。仍要用作新画吗？"
+    : "用这幅画替换原画和它的撤销记录？";
+  if (!window.confirm(message)) return;
+  finishStroke();
+  original.world.free();
+  original = null;
+  window.UI.setState({ tryingExample: false }, () => saveProgress());
 }

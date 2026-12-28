@@ -1211,8 +1211,9 @@ header:has(nav > :nth-child(7)) nav :is(button, a) {
   background: url("/assets/ink-styles.webp") 0 0 / 300% 100%;
 }
 
-/* 保存提醒复用材料提示行。 */
+/* 保存提醒复用材料提示行，试画操作复用导航，不在画布上叠按钮。 */
 #save-warning,
+#example-keep,
 #retry-save {
   color: var(--red);
   font-weight: 600;
@@ -1224,4 +1225,25 @@ header:has(nav > :nth-child(7)) nav :is(button, a) {
   min-height: 18px;
   font-size: 13px;
   letter-spacing: 0;
+}
+.trying-example nav button {
+  min-width: 32px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+@media (max-width: 760px), (orientation: landscape) and (max-height: 690px) {
+  .trying-example .seal { display: none; }
+  .trying-example nav {
+    flex: 1;
+    gap: 2px;
+    max-width: 330px;
+  }
+  .trying-example nav button {
+    min-width: 27px;
+    font-size: 13px;
+  }
+}
+@media (orientation: landscape) and (max-height: 690px) {
+  .trying-example .title { display: none; }
+  .trying-example nav { max-width: none; }
 }
