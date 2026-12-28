@@ -1194,6 +1194,16 @@ pub fn update_fungus(cell: Cell, mut api: SandApi) {
 }
 
 pub fn update_acid(cell: Cell, mut api: SandApi) {
+    // 排水优先于腐蚀，避免酸液先更新时吃掉相邻的排水口。
+    if api.get(0, 1).species == Species::Drain
+        || api.get(0, -1).species == Species::Drain
+        || api.get(-1, 0).species == Species::Drain
+        || api.get(1, 0).species == Species::Drain
+    {
+        api.set(0, 0, EMPTY_CELL);
+        return;
+    }
+
     let dx = api.rand_dir();
 
     let ra = cell.ra;
