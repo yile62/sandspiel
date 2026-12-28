@@ -817,7 +817,8 @@ pub fn update_plant(cell: Cell, mut api: SandApi) {
     let (dx, dy) = api.rand_vec();
 
     let nbr_species = api.get(dx, dy).species;
-    if rb == 0 && nbr_species == Species::Fire || nbr_species == Species::Lava {
+    // 点燃后本轮停止生长，防止旧的生长状态覆盖燃烧计时。
+    if rb == 0 && matches!(nbr_species, Species::Fire | Species::Lava) {
         api.set(
             0,
             0,
@@ -828,6 +829,7 @@ pub fn update_plant(cell: Cell, mut api: SandApi) {
                 clock: 0,
             },
         );
+        return;
     }
     if nbr_species == Species::Wood {
         let (dx, dy) = api.rand_vec();
@@ -866,7 +868,10 @@ pub fn update_plant(cell: Cell, mut api: SandApi) {
                 ..cell
             },
         );
-        api.set(-dx, dy, EMPTY_CELL);
+        // 吸水生长只占用水所在的格子，保留背面的堤坝和其他材料。
+        if nbr_species == Species::Fungus {
+            api.set(-dx, dy, EMPTY_CELL);
+        }
     }
 
     if rb > 1 {
@@ -908,7 +913,8 @@ pub fn update_plant(cell: Cell, mut api: SandApi) {
         api.set(0, 0, EMPTY_CELL);
     }
     let ra = cell.ra;
-    if ra > 50
+    if rb == 0
+        && ra > 50
         && api.get(1, 1).species != Species::Plant
         && api.get(-1, 1).species != Species::Plant
     {
