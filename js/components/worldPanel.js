@@ -16,9 +16,15 @@ export default function WorldPanel({ width, busy, onBusy }) {
   useEffect(() => {
     // 打开面板时只读存档摘要，点击读取后才载入整张地图。
     let active = true;
-    Promise.all(slots.map((slot) => readRecord("slot-" + slot + "-info"))).then(
+    Promise.all(
+      slots.map((slot) => readRecord("slot-" + slot + "-info", true))
+    ).then(
       (items) => {
         if (active) setRecords(items);
+      },
+      () => {
+        // 摘要读取失败时保持存入按钮禁用，避免把已有存档显示成空位。
+        if (active) setMessage("存档列表读取失败，请关闭后重新打开。");
       }
     );
     return () => {
@@ -39,7 +45,19 @@ export default function WorldPanel({ width, busy, onBusy }) {
 
   async function openMap(nextWidth, slot) {
     const record = await readWorld(slot ? "slot-" + slot : "auto-" + nextWidth);
-    if (slot && !record) throw new Error("找不到这份存档。");
+    if (slot) {
+      if (!record) throw new Error("找不到这份存档。");
+      // 另一页面可能在确认期间换了存档，核对版本后才能替换对应地图。
+      const latest = await readRecord("slot-" + slot + "-info", true);
+      if (
+        latest?.time !== records[slot - 1].time ||
+        record.width !== nextWidth
+      ) {
+        setRecords(records.map((item, i) => (i === slot - 1 ? latest : item)));
+        setMessage("这个存档已在其他页面更新。本次没有读取，请核对后再试。");
+        return;
+      }
+    }
     // 打开面板时已经保存原图，切换成功后再更新上次使用的地图。
     changeWorld(record?.width || nextWidth, record);
     await saveProgress();
@@ -50,7 +68,7 @@ export default function WorldPanel({ width, busy, onBusy }) {
     const summary = await saveProgress(slot, previous?.time || 0);
     // 打开面板后其他页面也可能存入同一位置，先更新提示，再由玩家决定是否覆盖。
     if (!summary) {
-      const latest = await readRecord("slot-" + slot + "-info");
+      const latest = await readRecord("slot-" + slot + "-info", true);
       setRecords(records.map((item, i) => (i === slot - 1 ? latest : item)));
       setMessage("这个存档已在其他页面更新。本次没有覆盖，请核对后再存入。");
       return;
@@ -95,6 +113,8 @@ export default function WorldPanel({ width, busy, onBusy }) {
                     })
                   : records
                   ? "空位"
+                  : message
+                  ? "读取失败"
                   : "读取中…"}
               </small>
             </div>

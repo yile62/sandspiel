@@ -24,7 +24,7 @@ function connect() {
   return database;
 }
 
-export async function readRecord(key) {
+export async function readRecord(key, required = false) {
   if (temporary.has(key)) return temporary.get(key);
   try {
     const db = await connect();
@@ -34,6 +34,9 @@ export async function readRecord(key) {
       request.onerror = reject;
     });
   } catch {
+    // 读图失败不能当成空地图。已退回页面内存时仍允许在临时地图间切换。
+    if (required && !storageNotice)
+      throw new Error("读取存档失败，请稍后重试。");
     storageNotice = "浏览器无法读取本地存档。本次进度仅在当前页面保留。";
   }
 }
@@ -108,7 +111,7 @@ export async function writeWorld(world, settings, slot, expectedTime) {
 
 // 写回 Rust 前核对尺寸和材料编号，避免损坏的存档覆盖当前画面。
 export async function readWorld(key, draft) {
-  let record = await readRecord(key);
+  let record = await readRecord(key, true);
   // 仅恢复该标签页离开时未写完的笔画。其他页面已保存新版本时以磁盘为准。
   if (draft && draft.base === (record?.revision || 0)) {
     record = draft.record;
