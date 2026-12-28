@@ -1020,7 +1020,9 @@ function startFluid({ universe }) {
     gl.uniform1i(displayProgram.uniforms.uTexture, 0);
     gl.uniform1f(displayProgram.uniforms.smokeScale, scale);
     // 只在水墨显示时采样烟雾边缘，像素模式和存档仍读原始浓度。
-    const wash = !scale && !window.UI?.state.pixel;
+    const art = window.UI?.state.art;
+    const wash = !scale && art !== "pixel";
+    gl.uniform1i(displayProgram.uniforms.rich, wash && art === "rich" ? 1 : 0);
     gl.uniform2f(
       displayProgram.uniforms.texelSize,
       wash ? 1 / texWidth : 0,

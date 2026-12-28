@@ -21,7 +21,7 @@ let startWebGL = ({
   const resolution = [canvas.width, canvas.height];
   // Rust 按列存放材料，每行纹理对应地图的一列，着色时再转回屏幕方向。
   const data = regl.texture({ width: grid[1], height: grid[0] });
-  // 两种画风与图鉴共用扩展色表，按单元格里的材料编号取色。
+  // 三种画风与图鉴共用扩展色表，按单元格里的材料编号取色。
   const shades = new Uint8Array(64 * 4);
   for (const { id, color } of extraMaterials) {
     const rgb = parseInt(color.slice(1), 16);
@@ -65,6 +65,7 @@ let startWebGL = ({
     count: 3,
   };
   let frame = 0;
+  const rich = () => window.UI?.state.art === "rich";
   const drawPixels = regl({
     ...triangle,
     frag: pixels,
@@ -82,7 +83,7 @@ let startWebGL = ({
     ...triangle,
     frag: pigment,
     framebuffer: sheet,
-    uniforms: { data, paper, palette, t: () => frame },
+    uniforms: { data, paper, palette, rich, t: () => frame },
   });
   const drawInk = regl({
     ...triangle,
@@ -92,12 +93,13 @@ let startWebGL = ({
       data,
       paper,
       grid: () => grid,
+      rich,
       night,
       isSnapshot,
     },
   });
 
-  // 两种画风读取同一份模拟结果，只对颜色做插值，不能混合材料编号。
+  // 三种画风读取同一份模拟结果，只对颜色做插值，不能混合材料编号。
   const draw = () => {
     regl.poll();
     if (!window.paused) frame++;
@@ -107,7 +109,7 @@ let startWebGL = ({
       grid[0] * grid[1] * 4
     );
     data.subimage(cells);
-    if (window.UI?.state.pixel) {
+    if (window.UI?.state.art === "pixel") {
       drawPixels();
     } else {
       layColor();

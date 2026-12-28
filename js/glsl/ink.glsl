@@ -4,6 +4,7 @@ uniform sampler2D data;
 uniform sampler2D paper;
 uniform vec2 grid;
 uniform float night;
+uniform bool rich;
 uniform bool isSnapshot;
 varying vec2 uv;
 
@@ -31,12 +32,12 @@ void main() {
   // 让分散的火星带出纵向飞白，避免跳动时出现成排的小方块。
   float ember = smoothstep(0.12, 0.42, wet.r - wet.g);
   float pool = max(ember, smoothstep(0.1, 0.27, wet.b - wet.r));
-  vec4 dye = core + surround * 0.26 + wet * pool * 0.48;
+  vec4 dye = core + surround * (rich ? 0.17 : 0.26) + wet * pool * 0.48;
   vec3 c = dye.rgb / dye.a;
   float rim = max(0.0, core.a - surround.a);
   float density = smoothstep(0.02, 0.89, core.a) + (1.0 - core.a) * surround.a * 0.54;
   density += pool * wet.a * (1.0 - density) * 0.94;
-  c += ember * vec3(0.08, 0.12, 0.02);
+  c += ember * (rich ? vec3(0.04, 0.035, 0.0) : vec3(0.08, 0.12, 0.02));
   float dry = mottling.x * 0.22 + grain;
   int id = int(texture2D(data, vec2(1.0 - q.y, q.x)).r * 255.0 + 0.1);
   // 沙粒留白、山石斜皴、树皮纵纹和叶脉分别使用不同的笔向。
@@ -64,6 +65,12 @@ void main() {
     dry += (face.g - 0.5) * 0.22 + (fold.r - 0.5) * 0.23;
     dry += (rake - 0.5) * 0.26 - fissure * (0.11 + fold.b * 0.24);
     dry += smoothstep(0.69, 0.95, rake) * (0.12 + fold.g * 0.3);
+    if (rich) {
+      // 折面内沿石脉勾出断续墨线，在向光一侧露出细窄的纸白。
+      float seam = (1.0 - smoothstep(0.036, 0.14, abs(fold.r - 0.47))) * (0.48 + rake * 0.52);
+      c = mix(c, vec3(0.02, 0.046, 0.065), seam * 0.8);
+      dry += smoothstep(0.68, 0.85, rake) * smoothstep(0.36, 0.72, fold.r) * 0.46;
+    }
   } else if (id == 11) {
     vec2 leaf = vec2(p.x + p.y * 0.7 + 1.6 * mottling.r, p.y * 0.34);
     float tip = texture2D(paper, leaf / 256.0).b;
@@ -73,6 +80,30 @@ void main() {
     vec2 brush = vec2((p.x - p.y * slope) * 1.16 + mottling.r, p.y * 0.13);
     float bristle = texture2D(paper, brush / 256.0).g;
     dry += (bristle - 0.5) * 0.27 + smoothstep(0.75, 0.94, bristle) * 0.21;
+  }
+  if (rich) {
+    // 用湿色与周围的明暗差找轮廓，不给每个模拟格描边。
+    vec3 delta = abs(core.rgb - surround.rgb);
+    float contour = smoothstep(0.11, 0.39, max(delta.r, max(delta.g, delta.b)));
+    float line = max(contour * 0.5, smoothstep(0.08, 0.46, rim));
+    vec3 ink = vec3(0.025, 0.054, 0.073);
+    if (id == 3 || id == 28) {
+      // 水面破笔留白，水底薄染青墨，不遮住调入水中的颜色。
+      float glint = smoothstep(0.065, 0.34, core.a - wet.a);
+      c = mix(c, ivory, glint * (0.62 + 0.46 * mottling.r));
+      line *= 0.22;
+    } else if (id == 6 || id == 8 || id == 39) {
+      ink = vec3(0.76, 0.055, 0.005);
+      line *= 0.56;
+    } else if (id == 2 || id == 20 || id == 21) {
+      ink = vec3(0.22, 0.075, 0.034);
+      line *= 0.85;
+    } else if (id == 23 || id == 24 || id == 25 || id == 26) {
+      // 薄雾与积雪的边沿保持轻盈。
+      line *= 0.22;
+    }
+    c = mix(c, ink, line * (0.83 + fiber.g * 0.32));
+    dry = dry * 0.92 - 0.05;
   }
   c = mix(c, ivory, clamp(0.08 + dry - 0.29 * rim, 0.0, 0.7));
   c *= 1.0 + min(0.0, dry) - rim * 0.19;

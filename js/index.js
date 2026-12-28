@@ -111,7 +111,6 @@ let buildings = [];
 let night = 0;
 let nextWeather = 0;
 export let weather = createWeather();
-let previousPixel = false;
 
 const renderLoop = (now = performance.now()) => {
   if (!window.paused) {
@@ -157,11 +156,7 @@ const renderLoop = (now = performance.now()) => {
     universe.set_thawing(isThawing(weather));
     universe.tick();
     fluid.update(advance && active ? weather : null);
-  } else if (!isBench && previousPixel !== window.UI.state.pixel) {
-    // 暂停切换画风也要重绘烟雾，但不能推进流体模拟。
-    fluid.displayScreen();
   }
-  previousPixel = window.UI.state.pixel;
   drawSand();
 
   window.animationId = requestAnimationFrame(renderLoop);
@@ -335,7 +330,7 @@ export function changeWorld(nextWidth, record, level = null) {
     } else if (!galleryGame && (window.inkOffline || previous))
       paintExample(universe);
   }
-  const { wasPaused, paused, pixel, selectedElement, size } = window.UI.state;
+  const { wasPaused, paused, art, selectedElement, size } = window.UI.state;
   window.paused = level
     ? false
     : record?.paused ?? (previous ? wasPaused : paused);
@@ -347,7 +342,7 @@ export function changeWorld(nextWidth, record, level = null) {
     mapWidth: width,
     viewId: window.UI.state.viewId + 1,
     paused: window.paused,
-    pixel: record?.pixel ?? pixel,
+    art: record?.art ?? art,
     size: level ? (level.id === "fire" ? 4 : 3) : record?.size ?? size,
     selectedElement:
       typeof first === "number"
@@ -395,7 +390,9 @@ export function saveProgress(slot, expectedTime, source = location) {
         state.panel || state.submissionMenuOpen
           ? state.wasPaused
           : state.paused,
-      pixel: state.pixel,
+      // 旧版本仍可按原来的像素开关读档，画风不占用任何材料字节。
+      pixel: state.art === "pixel",
+      art: state.art,
       size: state.size,
       selectedElement: state.selectedElement,
       smoke: slot ? fluid.saveSmoke() : null,
@@ -686,7 +683,7 @@ export function resetWithUndo(restorePause = false) {
 
 // 自动档不保存撤销历史和烟雾。同页往返时直接保留原画，避免读到其他页面的新存档。
 function captureWorld(paused) {
-  const { size, pixel, selectedElement, lifeTool } = window.UI.state;
+  const { size, art, selectedElement, lifeTool } = window.UI.state;
   return {
     world: universe,
     history: pastStates,
@@ -696,7 +693,7 @@ function captureWorld(paused) {
     smoke: fluid.saveSmoke(),
     paused,
     size,
-    pixel,
+    art,
     selectedElement,
     lifeTool,
   };
@@ -719,4 +716,12 @@ export function restoreGalleryWorld() {
   if (!galleryGame) return;
   changeWorld(galleryGame.world.width(), galleryGame);
   galleryGame = null;
+}
+
+// 枝叶在播放时隔帧绘制。暂停、导出和换画风都用当前时刻重画，不推进模拟。
+export function refreshArtwork() {
+  if (!fluid || isBench) return;
+  fluid.displayScreen();
+  drawVillage();
+  drawLife();
 }

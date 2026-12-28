@@ -14,6 +14,7 @@ import {
   openSharedWorld,
   restoreGalleryWorld,
   drawSand,
+  refreshArtwork,
   scheduleSave,
   saveProgress,
   changeWorld,
@@ -52,6 +53,11 @@ const scenes = [
   ["summer", "夏 · 荷塘流萤", "right top"],
   ["autumn", "秋 · 风过溪桥", "left bottom"],
   ["winter", "冬 · 雪落松亭", "right bottom"],
+];
+const styles = [
+  ["light", "淡彩水墨"],
+  ["rich", "重彩水墨"],
+  ["pixel", "原始像素"],
 ];
 
 // 共用同一块工具区，标签切换不会改变画布大小。
@@ -105,7 +111,7 @@ class Index extends React.Component {
       won: false,
       goalText: "",
       panel: null,
-      pixel: false,
+      art: "rich",
       size: 2,
       dataURL: {},
       currentSubmission: null,
@@ -153,6 +159,7 @@ class Index extends React.Component {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    if (prevState.art !== this.state.art) refreshArtwork();
     const previous = prevProps.location;
     const { location } = this.props;
     // 下载分享图或恢复本地档时，画布仍显示上一帧，暂不接收鼠标和触摸。
@@ -180,8 +187,8 @@ class Index extends React.Component {
     this.load();
   }
   togglePause() {
-    window.paused = !this.state.paused;
-    this.setState({ paused: !this.state.paused });
+    if (this.state.paused) this.play();
+    else this.pause();
     scheduleSave();
   }
   play() {
@@ -189,6 +196,7 @@ class Index extends React.Component {
     this.setState({ paused: false });
   }
   pause() {
+    if (!window.paused) refreshArtwork();
     window.paused = true;
     this.setState({ paused: true });
   }
@@ -552,7 +560,7 @@ class Index extends React.Component {
 
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
-    const { pixel, panel, mapWidth, switching } = this.state;
+    const { art, panel, mapWidth, switching } = this.state;
     const loading = this.state.restoringLocal && !currentSubmission;
     const { lifeTool, lifeNotice } = this.state;
     const { challenge, won, goalText } = this.state;
@@ -732,11 +740,11 @@ class Index extends React.Component {
               )}
               <button
                 id="scene"
-                aria-pressed={pixel}
-                onClick={() => this.setState({ pixel: !pixel }, scheduleSave)}
+                aria-haspopup="dialog"
+                title={"当前画风为" + styles.find(([id]) => id === art)[1]}
+                onClick={() => this.showPanel("style")}
               >
-                <span>{pixel ? "回到" : "对比"}</span>
-                {pixel ? "水墨" : "像素"}
+                画风
               </button>
 
               <button id="book" onClick={() => this.showPanel("book")}>
@@ -827,7 +835,33 @@ class Index extends React.Component {
               >
                 ×
               </button>
-              {panel === "examples" ? (
+              {panel === "style" ? (
+                <>
+                  <h2>画风</h2>
+                  <div className="map-options season-options art-options">
+                    {styles.map(([id, title], i) => (
+                      <button
+                        key={id}
+                        id={"style-" + id}
+                        className="mat"
+                        aria-pressed={art === id}
+                        onClick={() => {
+                          // 画风只改变显示，沿用原来的暂停状态、视野和撤销历史。
+                          this.setState({ art: id }, scheduleSave);
+                          this.hidePanel();
+                        }}
+                      >
+                        <span
+                          className="art-view"
+                          style={{ backgroundPosition: i * 50 + "% center" }}
+                        />
+                        {title}
+                      </button>
+                    ))}
+                  </div>
+                  <p>暂停后，可对比同一刻的笔墨。</p>
+                </>
+              ) : panel === "examples" ? (
                 <>
                   <h2>四季画例</h2>
                   <p>选一幅继续创作，点「撤销」可回到原画。</p>

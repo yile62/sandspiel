@@ -149,6 +149,9 @@ export async function readWorld(key, draft) {
   )
     record.selectedElement = 3;
   if (![0, 1, 2, 3, 4].includes(record.size)) record.size = 2;
+  // 旧地图只有像素开关。没有画风字段的水墨作品仍以原来的淡彩打开。
+  if (!["light", "rich", "pixel"].includes(record.art))
+    record.art = record.pixel === true ? "pixel" : "light";
   // 旧存档没有版本号，首次成功保存时补上。
   if (key.startsWith("auto-")) {
     revisions.set(key, record.revision || 0);

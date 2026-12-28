@@ -19,9 +19,9 @@ if (!board || !main || wasm.length !== 1) {
   throw new Error("游戏容器、入口脚本或引擎缺失，请先运行 npm run build。");
 }
 
-// 图鉴和四季预览都随单文件带走，断网时不再请求外部图片。
+// 图鉴、画风和四季预览都随单文件带走，断网时不再请求外部图片。
 const styles = read("styles.css").replace(
-  /\/assets\/(ink-tools\.png|ink-seasons\.webp)/g,
+  /\/assets\/(ink-tools\.png|ink-seasons\.webp|ink-styles\.webp)/g,
   (_, file) =>
     "data:image/" +
     path.extname(file).slice(1) +

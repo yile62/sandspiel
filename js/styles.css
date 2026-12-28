@@ -1195,3 +1195,16 @@ header:has(nav > :nth-child(7)) nav :is(button, a) {
   .season-options button.mat { font-size: 14px; }
   #example-classic { margin-top: 4px; }
 }
+
+/* 三幅小样取自同一张沙盘，复用画例的选中态和横屏布局。 */
+.manual:has(.art-options) {
+  max-width: min(520px, 94vw, 165svh);
+}
+.art-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.art-view {
+  width: 100%;
+  aspect-ratio: 6 / 5;
+  background: url("/assets/ink-styles.webp") 0 0 / 300% 100%;
+}
