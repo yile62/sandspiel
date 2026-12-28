@@ -93,6 +93,7 @@ impl Species {
 pub fn update_sand(cell: Cell, mut api: SandApi) {
     let dx = api.rand_dir_2();
 
+    // 泥土、粗盐和木炭也共用这段下落逻辑，只有细沙新增盐水沉降。
     let nbr = api.get(0, 1);
     if nbr.species == Species::Empty {
         api.set(0, 0, EMPTY_CELL);
@@ -101,6 +102,7 @@ pub fn update_sand(cell: Cell, mut api: SandApi) {
         api.set(0, 0, EMPTY_CELL);
         api.set(dx, 1, cell);
     } else if nbr.species == Species::Water
+        || (nbr.species == Species::Brine && cell.species == Species::Sand)
         || nbr.species == Species::Gas
         || nbr.species == Species::Oil
         || nbr.species == Species::Acid
@@ -177,6 +179,7 @@ pub fn update_stone(cell: Cell, mut api: SandApi) {
         api.set(0, 0, EMPTY_CELL);
         api.set(0, 1, cell);
     } else if nbr_species == Species::Water
+        || nbr_species == Species::Brine
         || nbr_species == Species::Gas
         || nbr_species == Species::Oil
         || nbr_species == Species::Acid

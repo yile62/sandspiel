@@ -27,7 +27,8 @@ pub fn update(cell: Cell, mut api: SandApi) {
             _ => (-1, 0),
         }
     };
-    let near = api.get(dx, dy).species;
+    let neighbor = api.get(dx, dy);
+    let near = neighbor.species;
     let hot = matches!(near, Fire | Lava | Ember);
     match kind {
         Soil | Ash if near == Water => {
@@ -39,7 +40,16 @@ pub fn update(cell: Cell, mut api: SandApi) {
             api.set(0, 0, EMPTY_CELL);
             api.set(dx, dy, Cell::new(Brine));
         }
-        Brine if hot => api.set(0, 0, Cell::new(Salt)),
+        Brine if hot || (matches!(near, Wood | Plant) && neighbor.rb > 0) => {
+            // 析盐和灭火在同一步完成，岩浆只让盐水蒸干。
+            api.set(0, 0, Cell::new(Salt));
+            match near {
+                Fire => api.set(dx, dy, EMPTY_CELL),
+                Ember => api.set(dx, dy, Cell::new(Charcoal)),
+                Wood | Plant => api.set(dx, dy, Cell { ra: 50, rb: 0, ..neighbor }),
+                _ => (),
+            }
+        }
         Brine => {
             // 盐水单独流动，不能把相邻清水的染色标记带入盐水。
             let dir = api.rand_dir_2();
