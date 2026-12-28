@@ -71,7 +71,7 @@ function brushes(ctx) {
 }
 
 // 同一幅画里的上千朵小花和松针只描一遍，再按每簇大小盖印。
-function stamp(color, season, pine) {
+function stamp(color, season, pine, snow) {
   const paper = document.createElement("canvas");
   paper.width = paper.height = 48;
   const { ctx, dot, brush } = brushes(
@@ -99,6 +99,13 @@ function stamp(color, season, pine) {
       0.41,
       (season === 3 ? color.white : color.grass) + "60"
     );
+    // 把积雪画在松针印模的上沿，让每簇针叶随枝条长大、覆雪。
+    if (snow) {
+      ctx.globalAlpha = snow;
+      dot(-0.1, -0.66, 1.03, 0.22 + snow * 0.32, color.white + "bf", -0.08);
+      dot(0.15, -0.83, 0.75, 0.13 + snow * 0.31, color.white, 0.18);
+      brush(-1.15, -0.59, 1.28, -0.19, 0.41, color.white, -0.5);
+    }
   } else {
     dot(0, 0, 1.3, 1.15, color.blush + "51", 0.37);
     for (let p = 0; p < 5; p++) {
@@ -129,7 +136,7 @@ export function drawPlants(ctx, life, weather) {
     return seed / 4294967296;
   }
 
-  const tools = { ...brushes(ctx), random, color, season };
+  const tools = { ...brushes(ctx), random, color, season, snow: weather.snow };
   const { dot, brush } = tools;
   for (const plant of life.plants) {
     const { x, y, kind, growth, bloom, health } = plant;
@@ -168,7 +175,8 @@ export function drawPlants(ctx, life, weather) {
 // 松枝横展，桃枝上扬。主干折处加赭色飞白，末梢再分叉。
 function tree(tools, pine) {
   const { ctx, random, brush, dot, color, season } = tools;
-  if (pine && !tools.needles) tools.needles = stamp(color, season, true);
+  if (pine && !tools.needles)
+    tools.needles = stamp(color, season, true, tools.snow);
   if (!pine && tools.bloom && !tools.flower)
     tools.flower = stamp(color, season, false);
   const trunk = pine

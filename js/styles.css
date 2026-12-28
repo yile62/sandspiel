@@ -1155,7 +1155,7 @@ h2 {
   .challenge-heading { min-height: 34px; }
   aside:has(.challenge-heading) .sizes { justify-content: space-around; }
 }
-/* 联网版多出画廊和发布，七项操作均分剩余宽度，避免标题折行或末项被裁掉。 */
+/* 联网版多出画廊和发布，均分剩余宽度，避免标题折行或末项被裁掉。 */
 header:has(nav > :nth-child(7)) h1 { white-space: nowrap; }
 header:has(nav > :nth-child(7)) nav {
   width: 100%;
@@ -1171,4 +1171,41 @@ header:has(nav > :nth-child(7)) nav :is(button, a) {
 }
 @media (orientation: landscape) and (max-height: 690px) {
   header:has(nav > :nth-child(7)) nav :is(button, a) { font-size: 12px; }
+  /* 横屏联网版有八个入口，标题独占一行，给每个按钮留足横向空间。 */
+  header:has(nav > :nth-child(8)) {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+
+/* 缩略图取自实际沙盘，四季共用一张图，离线也能挑选。 */
+.menu .season-options button.mat {
+  --paint: var(--ink);
+  flex-direction: column;
+  padding: 0 0 8px;
+  letter-spacing: 0;
+  overflow: hidden;
+}
+.season-view {
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  background: url("/assets/ink-seasons.webp") 0 0 / 200% 200%;
+}
+#example-classic {
+  width: 100%;
+  margin-top: 12px;
+  color: var(--red);
+}
+@media (orientation: landscape) and (max-height: 580px) {
+  .manual:has(.season-options) {
+    padding: 14px;
+    max-width: min(760px, 94vw);
+    max-height: 94svh;
+  }
+  .season-options {
+    grid-template-columns: repeat(4, 1fr);
+    margin-top: 8px;
+  }
+  .season-options button.mat { font-size: 14px; }
+  #example-classic { margin-top: 4px; }
 }

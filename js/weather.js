@@ -66,6 +66,8 @@ function sky(state, width) {
   const gust = 0.8 + 0.2 * Math.sin(tick * 0.08);
   state.wind = 0;
   state.cloud = 0.12;
+  // 松针与瓦檐共用同一层雪，换成暖天后立即显出原来的枝叶和屋面。
+  state.snow = mode === "snow" ? Math.min(1, (tick + 30) / 180) : 0;
   if (mode === "cycle") {
     state.cloud = Math.min(1, moisture / (width * 0.45));
     if (season === 2) state.wind = 0.3;

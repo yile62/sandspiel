@@ -43,7 +43,7 @@ export function createLife(saved, width = 300, height = 300) {
     p.seed > 0;
   const plants = Array.isArray(saved?.plants) ? saved.plants : [];
   const animals = Array.isArray(saved?.animals) ? saved.animals : [];
-  return {
+  const life = {
     tick: Number.isSafeInteger(saved?.tick) && saved.tick >= 0 ? saved.tick : 0,
     plants: plants
       .slice(0, plantLimit)
@@ -69,6 +69,19 @@ export function createLife(saved, width = 300, height = 300) {
       )
       .map((a) => ({ ...a })),
   };
+  // 仅秋景带有落叶；空数组保留画例标记，旧地图不额外生成叶片。
+  if (Array.isArray(saved?.leaves)) {
+    life.leaves = saved.leaves
+      .slice(0, 24)
+      .filter(valid)
+      .map(({ x, y, seed, floating }) => ({
+        x,
+        y,
+        seed,
+        floating: floating === true,
+      }));
+  }
+  return life;
 }
 
 // 只在落点附近找表面，碰到别的材料就停下，不能隔墙种植。

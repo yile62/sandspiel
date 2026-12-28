@@ -240,6 +240,29 @@ export function drawBuildings(ctx, buildings, weather) {
     paint("M-18 .3H18M-14 2H14", null, timber, 1.1);
     paint("M-16 .7H16", null, gold, 0.51);
     paint("M-16 1L-13 5L-9 2H-13ZM16 1L13 5L9 2H13Z", timber);
+    // 雪沿瓦脊堆起，檐口留出深色瓦纹和不齐的雪边。
+    if (weather.snow) {
+      ctx.save();
+      ctx.globalAlpha *= weather.snow;
+      const frost = `rgb(${255 - 124 * night},${247 - 81 * night},${
+        226 - 45 * night
+      })`;
+      const snow = ctx.createLinearGradient(0, -14, 0, -4);
+      snow.addColorStop(0, frost);
+      snow.addColorStop(1, "#83a6b586");
+      paint(
+        "M-28 -8Q-15 -4 0 -17Q15 -4 28 -8Q21 -3 15 -4Q11 -5 9 -4Q7 -5 5 -8Q3 -7 1 -10Q-2 -7 -6 -6Q-8 -4 -10 -5Q-14 -3 -18 -5Q-24 -4 -28 -8",
+        snow
+      );
+      paint(
+        "M-28 -8Q-15 -4 0 -17Q15 -4 28 -8",
+        null,
+        frost,
+        1 + 2 * weather.snow
+      );
+      paint("M-24 -5Q0 3 24 -5", null, frost, 0.86);
+      ctx.restore();
+    }
     if (top) {
       paint("M-3 -15L0 -21L3 -15Z", ink);
       dot(0, -20.2, 1.13, 1.17, gold);

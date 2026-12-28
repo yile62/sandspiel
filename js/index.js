@@ -40,6 +40,7 @@ import { drawPlants } from "./botany";
 import { drawAnimals, stepAnimals } from "./animals";
 import { paints, paintWater } from "./paints";
 import { setupChallenge, challengeProgress } from "./challenges";
+import { setupSeason, stepLeaves, drawLeaves } from "./seasons";
 import {
   buildingTools, demolishTool, createBuildings, editBuilding, stepBuildings, drawBuildings,
 } from "./architecture";
@@ -116,7 +117,9 @@ const renderLoop = (now = performance.now()) => {
     fps.render(); // new
     // 天气与生态共用时钟。两者都为空时，保留原有沙盘的开销。
     const active = weather.mode !== "off";
-    const living = life.plants.length || life.animals.length;
+    const drifting =
+      !!life.leaves && weather.mode === "wind" && weather.season === 2;
+    const living = life.plants.length || life.animals.length || drifting;
     const advance =
       (active || living || buildings.length || freeGame) && now >= nextWeather;
     if (advance) {
@@ -126,15 +129,18 @@ const renderLoop = (now = performance.now()) => {
         universe.cells(),
         width * height * 4
       );
+      const previousSnow = weather.snow;
       if (active) {
         stepWeather(weather, cells, width, height, universe.generation());
+        if (drifting) stepLeaves(cells, width, height, weather, life);
         night = drawAtmosphere(atmosphere, weather, width, height);
       }
-      // 只有水车和自动昼夜会让建筑动起来，静止的亭台不必每帧重画。
-      if (buildings.length) {
+      // 亭顶的雪积满后停止重绘，水车和自动昼夜继续更新。
+      if (buildings.length || drifting) {
         const turning = buildings.some((b) => b.kind === "wheel");
         if (turning) stepBuildings(buildings, cells, width, height);
-        if (turning || weather.auto) drawVillage();
+        const snowing = weather.snow !== previousSnow && weather.tick % 5 === 0;
+        if (turning || weather.auto || snowing || drifting) drawVillage();
       }
       if (living || freeGame) {
         life.tick++;
@@ -383,7 +389,7 @@ export function saveProgress(slot, expectedTime) {
       smoke: slot ? fluid.saveSmoke() : null,
       weather: savedWeather(),
       life:
-        life.plants.length || life.animals.length
+        life.plants.length || life.animals.length || life.leaves
           ? createLife(life, width, height)
           : null,
       lifeTool: state.lifeTool,
@@ -532,12 +538,19 @@ export function showPond(scene) {
   // 画例自动播放，撤回到暂停的原作时不能让悬空材料继续下落。
   const { panel, wasPaused } = window.UI.state;
   resetWithUndo(panel ? wasPaused : window.paused);
+  if (scene === "classic") {
+    paintExample(universe);
+    window.UI.play();
+    scheduleSave();
+    return;
+  }
   const cells = new Uint8Array(
     wasm.memory.buffer,
     universe.cells(),
     width * height * 4
   );
   life = paintPond(cells, width, height);
+  let settings = { mode: "cycle", season: 0, time: 0.52, auto: false };
   if (scene === "village") {
     // 两岸让出屋基，桥、水车和池水仍能继续互动。
     life.plants = life.plants.filter(
@@ -599,8 +612,10 @@ export function showPond(scene) {
         paints[id]
       );
     }
+  } else {
+    settings = setupSeason(scene, cells, width, height, life, buildings);
   }
-  setWeather({ mode: "cycle", season: 0, time: 0.52, auto: false });
+  setWeather(settings);
   window.UI.play();
   scheduleSave();
 }
@@ -609,6 +624,8 @@ function drawVillage() {
   const ctx = buildingCanvas.getContext("2d");
   ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
   ctx.clearRect(0, 0, width, height);
+  // 落叶贴着水面，先画叶片再画桥墩，叶子只能从桥洞里看到。
+  if (life.leaves) drawLeaves(ctx, life);
   if (buildings.length) drawBuildings(ctx, buildings, weather);
 }
 

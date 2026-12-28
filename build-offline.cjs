@@ -19,9 +19,14 @@ if (!board || !main || wasm.length !== 1) {
   throw new Error("游戏容器、入口脚本或引擎缺失，请先运行 npm run build。");
 }
 
-const styles = read("styles.css").replaceAll(
-  "/assets/ink-tools.png",
-  () => "data:image/png;base64," + read("assets/ink-tools.png", "base64")
+// 图鉴和四季预览都随单文件带走，断网时不再请求外部图片。
+const styles = read("styles.css").replace(
+  /\/assets\/(ink-tools\.png|ink-seasons\.webp)/g,
+  (_, file) =>
+    "data:image/" +
+    path.extname(file).slice(1) +
+    ";base64," +
+    read("assets/" + file, "base64")
 );
 
 // 先注册异步分块，最后运行入口，让 webpack 直接从内存加载游戏。

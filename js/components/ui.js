@@ -33,7 +33,6 @@ import { fetchVotedIds } from "../votes.js";
 
 import Menu from "./menu";
 import Info from "./info";
-import { paintExample } from "../boot";
 import { lastWorld, unknownMaterial } from "../worlds";
 import { materials } from "./materials";
 import { extraMaterials } from "./extraMaterials";
@@ -46,6 +45,12 @@ import WeatherPanel from "./weatherPanel";
 
 window.species = Species;
 let sizeMap = [1, 3, 7, 19, 39];
+const scenes = [
+  ["spring", "春 · 春塘桃花", "left top"],
+  ["summer", "夏 · 荷塘流萤", "right top"],
+  ["autumn", "秋 · 风过溪桥", "left bottom"],
+  ["winter", "冬 · 雪落松亭", "right bottom"],
+];
 
 // 共用同一块工具区，标签切换不会改变画布大小。
 const groups = [
@@ -538,17 +543,8 @@ class Index extends React.Component {
           </div>
 
           <nav>
-            {!challenge && (window.inkOffline || mapWidth === 600) && (
-              <button
-                id="example"
-                onClick={() => {
-                  remember();
-                  reset();
-                  paintExample(universe);
-                  this.play();
-                  scheduleSave();
-                }}
-              >
+            {local && (
+              <button id="example" onClick={() => this.showPanel("examples")}>
                 画例
               </button>
             )}
@@ -788,7 +784,34 @@ class Index extends React.Component {
               >
                 ×
               </button>
-              {panel === "challenges" ? (
+              {panel === "examples" ? (
+                <>
+                  <h2>四季画例</h2>
+                  <p>选一幅继续创作，点「撤销」可回到原画。</p>
+                  <div className="map-options season-options">
+                    {scenes.map(([id, title, backgroundPosition]) => (
+                      <button
+                        key={id}
+                        id={"example-" + id}
+                        className="mat"
+                        onClick={() => this.openExample(id)}
+                      >
+                        <span
+                          className="season-view"
+                          style={{ backgroundPosition }}
+                        />
+                        {title}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    id="example-classic"
+                    onClick={() => this.openExample("classic")}
+                  >
+                    原版画例 · 松石山水
+                  </button>
+                </>
+              ) : panel === "challenges" ? (
                 <>
                   <h2>闯关</h2>
                   <p>任选一关。自由画布会自动保留，退出或刷新后回到原作。</p>
@@ -963,6 +986,11 @@ class Index extends React.Component {
         ? { lifeTool: item.id }
         : { lifeTool: null, selectedElement: item.id };
     this.setState({ ...selection, lifeNotice: "" }, scheduleSave);
+  }
+
+  openExample(scene) {
+    this.hidePanel();
+    showPond(scene);
   }
 }
 
