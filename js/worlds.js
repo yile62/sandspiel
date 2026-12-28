@@ -6,9 +6,9 @@ import { Species } from "../crate/pkg/sandtable";
 let database;
 const temporary = new Map();
 const revisions = new Map();
+const conflicts = new Set();
 let pending;
-export let conflictNotice = "";
-export let storageNotice = "";
+let unreadable = false;
 
 function connect() {
   if (!database) {
@@ -17,8 +17,15 @@ function connect() {
       const request = indexedDB.open("sandspiel-ink" + path, 1);
       request.onupgradeneeded = () =>
         request.result.createObjectStore("worlds");
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onclose = () => (database = null);
+        resolve(request.result);
+      };
       request.onerror = request.onblocked = reject;
+    }).catch((error) => {
+      // 首次打开失败后，允许玩家恢复存储权限再重试。
+      database = null;
+      throw error;
     });
   }
   return database;
@@ -35,9 +42,9 @@ export async function readRecord(key, required = false) {
     });
   } catch {
     // 读图失败不能当成空地图。已退回页面内存时仍允许在临时地图间切换。
-    if (required && !storageNotice)
+    if (required && (!unreadable || !key.startsWith("auto-")))
       throw new Error("读取存档失败，请稍后重试。");
-    storageNotice = "浏览器无法读取本地存档。本次进度仅在当前页面保留。";
+    unreadable = true;
   }
 }
 
@@ -57,56 +64,63 @@ export async function writeWorld(world, settings, slot, expectedTime) {
   };
   const summary = { width, time: Date.now() };
   const label = key + "-info";
-  // 读取失败时不能把临时画例写回，避免覆盖设备中仍然可用的记录。
-  if (!storageNotice) {
-    if (!slot) pending = { record, base: revisions.get(key) || 0 };
-    try {
-      const db = await connect();
-      // 只读小型摘要，在同一个事务中比对版本并写入，避免旧标签页覆盖新进度。
-      const saved = await new Promise((resolve, reject) => {
-        const tx = db.transaction("worlds", "readwrite");
-        let changed = false;
-        tx.oncomplete = () => resolve(changed);
-        tx.onabort = reject;
-        const store = tx.objectStore("worlds");
-        const request = store.get(label);
-        request.onsuccess = () => {
+  if (!slot) pending = { record, base: revisions.get(key) || 0 };
+  try {
+    const db = await connect();
+    // 比对版本与写入在同一个事务内完成。读取失败时先确认没有旧图。
+    const saved = await new Promise((resolve, reject) => {
+      const tx = db.transaction("worlds", "readwrite");
+      let changed = false;
+      tx.oncomplete = () => resolve(changed);
+      tx.onabort = reject;
+      const store = tx.objectStore("worlds");
+      const unknown = !slot && unreadable && !revisions.has(key);
+      const request = unknown ? store.getKey(key) : store.get(label);
+      request.onsuccess = () => {
+        try {
+          if (unknown && request.result !== undefined) return;
           const current = request.result?.time || 0;
           const expected = slot ? expectedTime : revisions.get(key);
           if (expected !== undefined && current !== expected) return;
           summary.time = Math.max(summary.time, current + 1);
           if (!slot) {
             record.revision = summary.time;
-            revisions.set(key, summary.time);
-            if (pending?.record.width === width && pending.record !== record)
-              pending.base = summary.time;
             store.put(key, "last");
           }
           store.put(record, key);
           store.put(summary, label);
           changed = true;
           tx.commit?.();
-        };
-      });
-      if (!saved) {
-        if (!slot && !conflictNotice) {
-          conflictNotice =
-            "其他页面已更新这张地图，自动保存已暂停。请另存到空位后刷新。";
-          if (!document.hidden) window.alert(conflictNotice);
+        } catch {
+          // 同步写入异常也必须回滚，防止只改了上次打开的地图。
+          tx.abort();
         }
-        return null;
+      };
+    });
+    if (!saved) {
+      if (!slot) {
+        // 冲突期间保留屏幕上的画布。另存离开后，下次切回应读取另一页的新图。
+        temporary.delete(key);
+        conflicts.add(key);
       }
-      if (!slot) conflictNotice = "";
-      return summary;
-    } catch {
-      storageNotice = "浏览器未能写入本地存档。本次进度仅在当前页面保留。";
-    } finally {
-      if (pending?.record === record) pending = null;
+      return null;
     }
+    if (!slot) {
+      // 事务可能在 put 后中止。只有完成时才推进版本和后续笔画的草稿基线。
+      revisions.set(key, summary.time);
+      if (pending?.record.width === width && pending.record !== record)
+        pending.base = summary.time;
+      temporary.delete(key);
+      conflicts.delete(key);
+    }
+    return summary;
+  } catch {
+    if (slot) throw new Error("未能存入，请检查本机存储空间后重试。");
+    temporary.set(key, record);
+    return null;
+  } finally {
+    if (pending?.record === record) pending = null;
   }
-  temporary.set(key, record);
-  if (slot) temporary.set(label, summary);
-  return summary;
 }
 
 // 写回 Rust 前核对尺寸和材料编号，避免损坏的存档覆盖当前画面。
@@ -118,7 +132,7 @@ export async function readWorld(key, draft) {
     record.revision = draft.base;
   }
   if (!record) {
-    if (key.startsWith("auto-")) revisions.set(key, 0);
+    if (key.startsWith("auto-") && !unreadable) revisions.set(key, 0);
     return null;
   }
   const { width, generation, cells, winds } = record;
@@ -153,9 +167,9 @@ export async function readWorld(key, draft) {
   if (!["light", "rich", "pixel"].includes(record.art))
     record.art = record.pixel === true ? "pixel" : "light";
   // 旧存档没有版本号，首次成功保存时补上。
-  if (key.startsWith("auto-")) {
+  if (key.startsWith("auto-") && !temporary.has(key)) {
     revisions.set(key, record.revision || 0);
-    conflictNotice = "";
+    conflicts.delete(key);
   }
   return record;
 }
@@ -183,8 +197,7 @@ export async function lastWorld() {
       window.alert(error.message);
     }
   }
-  if (!latest && (damaged || known))
-    storageNotice = "无法恢复旧存档。本次进度仅在当前页面保留。";
+  if (!latest && (damaged || known)) unreadable = true;
   return latest;
 }
 
@@ -206,4 +219,27 @@ export function unknownMaterial(cells, i, max) {
   const source = cells[i + 2];
   if (id === Species.Rocket && source === 100) return false;
   return source > max || source === 10;
+}
+
+// 两种地图独立提示，另一张图保存成功不能消除当前图的警告。
+export function saveWarning(width) {
+  const key = "auto-" + width;
+  if (conflicts.has(key)) return "conflict";
+  if (temporary.has(key) || (unreadable && !revisions.has(key)))
+    return "temporary";
+  return "";
+}
+
+// 页面在后台时其他标签页也可能落笔。恢复显示时只查版本，不读取整幅作品。
+export async function checkRevision(width) {
+  const key = "auto-" + width;
+  const base = revisions.get(key);
+  if (base === undefined || saveWarning(width)) return;
+  try {
+    const info = await readRecord(key + "-info", true);
+    if (revisions.get(key) === base && (info?.time || 0) !== base)
+      conflicts.add(key);
+  } catch {
+    // 检查失败时沿用原版本，实际写入仍会在同一事务中重新核对。
+  }
 }

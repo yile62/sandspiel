@@ -1,17 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { changeWorld, saveProgress } from "../index";
-import {
-  conflictNotice,
-  readRecord,
-  readWorld,
-  storageNotice,
-} from "../worlds";
+import { changeWorld, pendingSave, saveProgress } from "../index";
+import { readRecord, readWorld, saveWarning } from "../worlds";
 
 const slots = [1, 2, 3];
 
-export default function WorldPanel({ width, busy, onBusy }) {
+export default function WorldPanel({ width, warning, busy, onBusy }) {
   const [records, setRecords] = useState(null);
   const [message, setMessage] = useState("");
+  const [backedUp, setBackedUp] = useState(false);
 
   useEffect(() => {
     // 打开面板时只读存档摘要，点击读取后才载入整张地图。
@@ -30,7 +26,7 @@ export default function WorldPanel({ width, busy, onBusy }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [warning]);
 
   async function run(action) {
     onBusy(true);
@@ -44,6 +40,23 @@ export default function WorldPanel({ width, busy, onBusy }) {
   }
 
   async function openMap(nextWidth, slot) {
+    // 打开面板时的自动保存可能尚未结束，切图前必须核对实际写入结果。
+    await pendingSave;
+    if (saveWarning(width) === "temporary") await saveProgress();
+    if (!backedUp && saveWarning(width) === "conflict") {
+      setMessage("请先把当前画面存入手动存档，再切换地图或读档。");
+      return;
+    }
+    if (slot && saveWarning(nextWidth)) {
+      setMessage("请先切回对应地图，处理未保存的画面再读档。");
+      return;
+    }
+    if (
+      !backedUp &&
+      saveWarning(width) === "temporary" &&
+      !window.confirm("原画仅在当前页面保留，刷新或关闭会丢失。仍要切换地图吗？")
+    )
+      return;
     const record = await readWorld(slot ? "slot-" + slot : "auto-" + nextWidth);
     if (slot) {
       if (!record) throw new Error("找不到这份存档。");
@@ -74,6 +87,8 @@ export default function WorldPanel({ width, busy, onBusy }) {
       return;
     }
     setRecords(records.map((item, i) => (i === slot - 1 ? summary : item)));
+    // 面板内保持暂停。只有副本真正写入后才允许离开冲突的地图。
+    setBackedUp(true);
     setMessage("已存入存档 " + slot + "。");
   }
 
@@ -97,7 +112,36 @@ export default function WorldPanel({ width, busy, onBusy }) {
           </button>
         ))}
       </div>
-      <p>两张地图分别自动保存，切换后可继续创作。</p>
+      {warning === "conflict" ? (
+        <p>
+          其他页面已更新这张地图，自动保存已暂停。
+          {backedUp
+            ? "副本已存入，可以切换地图。"
+            : "请先另存副本，或关闭此面板保留当前画面。"}
+        </p>
+      ) : warning ? (
+        <>
+          <p>
+            自动保存失败，刷新或关闭会丢失未保存的笔画。请检查本机存储空间或另存副本。
+          </p>
+          <button
+            id="retry-save"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const saved = await saveProgress();
+                setMessage(
+                  saved ? "已恢复自动保存。" : "未能保存，请先保留当前页面。"
+                );
+              })
+            }
+          >
+            重试保存
+          </button>
+        </>
+      ) : (
+        <p>两张地图分别自动保存，切换后可继续创作。</p>
+      )}
       <h2>手动存档</h2>
       {slots.map((slot) => {
         const item = records?.[slot - 1];
@@ -149,10 +193,8 @@ export default function WorldPanel({ width, busy, onBusy }) {
         );
       })}
       <p role="status">
-        {storageNotice ||
-          message ||
-          conflictNotice ||
-          "存档仅在本机，清除浏览数据会丢失进度。"}
+        {warning === "temporary" && "进度仅在当前页面保留。"}
+        {message || (!warning && "存档仅在本机，清除浏览数据会丢失进度。")}
       </p>
     </section>
   );

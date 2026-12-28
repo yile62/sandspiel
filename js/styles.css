@@ -574,7 +574,7 @@ h2 {
   #background {
     /* 预留标题、工具和说明的高度，放大时不把材料挤到屏幕外。 */
     --room-y: max(300px, 100svh - var(--safe-y) - 326px);
-    --room-x: min(100vw - var(--safe-x) - 16px, var(--room-y) * var(--aspect, 1));
+    --room-x: min(100vw - var(--safe-x) - 16px, max(300px, var(--room-y)) * var(--aspect, 1));
     grid-template-columns: 1fr;
     grid-template-areas: "header" "stage" "bar" "brush" "heading" "palette" "hint" "submission";
     align-content: start;
@@ -659,8 +659,10 @@ h2 {
 }
 @media (orientation: portrait) and (max-height: 760px) {
   #background {
-    --room-y: max(300px, 100svh - var(--safe-y) - 268px);
+    /* 极矮的竖屏也要露出保存提醒，工具栏仍沿用原宽度。 */
+    --room-y: max(240px, 100svh - var(--safe-y) - 268px);
   }
+  .stage { justify-self: center; }
   header {
     min-height: 36px;
   }
@@ -1207,4 +1209,19 @@ header:has(nav > :nth-child(7)) nav :is(button, a) {
   width: 100%;
   aspect-ratio: 6 / 5;
   background: url("/assets/ink-styles.webp") 0 0 / 300% 100%;
+}
+
+/* 保存提醒复用材料提示行。 */
+#save-warning,
+#retry-save {
+  color: var(--red);
+  font-weight: 600;
+}
+#save-warning {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 18px;
+  font-size: 13px;
+  letter-spacing: 0;
 }

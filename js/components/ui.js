@@ -106,6 +106,7 @@ class Index extends React.Component {
       paused: false,
       submitting: false,
       mapWidth: 300,
+      saveWarning: "",
       viewId: 0,
       weatherOn: false,
       switching: false,
@@ -566,6 +567,7 @@ class Index extends React.Component {
   render() {
     let { size, paused, selectedElement, currentSubmission } = this.state;
     const { art, panel, mapWidth, switching } = this.state;
+    const { saveWarning } = this.state;
     const loading = this.state.restoringLocal && !currentSubmission;
     const { lifeTool, lifeNotice } = this.state;
     const { challenge, won, goalText } = this.state;
@@ -814,13 +816,24 @@ class Index extends React.Component {
             </div>
           )}
           <div className="hint" role="status">
-            <div>
-              <strong>{challenge ? "目标" : current.name}</strong>
-              <p>
-                {(lifeTool && lifeNotice) ||
-                  (challenge ? challenge.goal : current.tip)}
-              </p>
-            </div>
+            {local && saveWarning ? (
+              <button
+                id="save-warning"
+                onClick={() => this.showPanel("worlds")}
+              >
+                {saveWarning === "conflict"
+                  ? "其他页面已更新，点此另存副本"
+                  : "仅本页保留，关闭会丢失，点此重试"}
+              </button>
+            ) : (
+              <div>
+                <strong>{challenge ? "目标" : current.name}</strong>
+                <p>
+                  {(lifeTool && lifeNotice) ||
+                    (challenge ? challenge.goal : current.tip)}
+                </p>
+              </div>
+            )}
           </div>
         </aside>
         {panel && (
@@ -924,6 +937,7 @@ class Index extends React.Component {
               ) : panel === "worlds" ? (
                 <WorldPanel
                   width={mapWidth}
+                  warning={saveWarning}
                   busy={switching}
                   onBusy={(switching) => this.setState({ switching })}
                 />
@@ -1011,7 +1025,8 @@ class Index extends React.Component {
     this.panelTrigger = document.activeElement;
     const wasPaused = this.state.paused;
     finishStroke();
-    if (panel === "worlds" || panel === "save") saveProgress();
+    if ((panel === "worlds" || panel === "save") && !this.state.saveWarning)
+      saveProgress();
     this.pause();
     let preview = null;
     if (panel === "save") {

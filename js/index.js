@@ -26,7 +26,13 @@ import { finishStroke } from "./paint";
 import {} from "./app";
 import { startFluid } from "./fluid";
 import * as wasm from "../crate/pkg/sandtable_bg.wasm";
-import { lastWorld, writeWorld, keepDraft } from "./worlds";
+import {
+  lastWorld,
+  writeWorld,
+  keepDraft,
+  saveWarning,
+  checkRevision,
+} from "./worlds";
 import { createWeather, isThawing, stepWeather } from "./weather";
 import { drawAtmosphere } from "./atmosphere";
 import {
@@ -98,6 +104,7 @@ let fluid;
 let drawSand;
 let saveTimer;
 let firstChange;
+export let pendingSave;
 const canvas = document.getElementById("sand-canvas");
 const background = document.getElementById("background");
 const atmosphere = document.getElementById("atmosphere");
@@ -286,13 +293,18 @@ async function startGame() {
   window.setInterval(() => {
     if (!document.hidden && !window.paused) saveProgress();
   }, 12000);
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener("visibilitychange", async () => {
     resetClock();
     if (document.hidden) {
       finishStroke();
       saveProgress();
     } else {
       requestRender();
+      await pendingSave;
+      await checkRevision(width);
+      const warning = saveWarning(width);
+      if (warning !== window.UI.state.saveWarning)
+        window.UI.setState({ saveWarning: warning });
     }
   });
   window.addEventListener("pagehide", () => {
@@ -382,6 +394,7 @@ export function changeWorld(nextWidth, record, level = null) {
   const first = level?.tools[0];
   window.UI.setState({
     challenge: level,
+    saveWarning: saveWarning(width),
     goalText: "",
     won: false,
     mapWidth: width,
@@ -418,8 +431,11 @@ export function scheduleSave() {
 }
 
 export function saveProgress(slot, expectedTime, source = location) {
-  clearTimeout(saveTimer);
-  saveTimer = null;
+  // 手动另存不替代尚未写入的自动档，尤其要保留故障期间的最后一笔。
+  if (!slot) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
   const state = window.UI.state;
   // 画廊作品沿用原有分享格式，不能自动覆盖本地的创作。
   if (
@@ -427,6 +443,7 @@ export function saveProgress(slot, expectedTime, source = location) {
     freeGame ||
     state.challenge ||
     !universe ||
+    (!slot && saveWarning(width) === "conflict") ||
     (!window.inkOffline &&
       (source.hash ||
         source.pathname !== "/" ||
@@ -434,7 +451,7 @@ export function saveProgress(slot, expectedTime, source = location) {
         state.restoringLocal))
   )
     return;
-  return writeWorld(
+  const saving = writeWorld(
     universe,
     {
       paused:
@@ -458,6 +475,15 @@ export function saveProgress(slot, expectedTime, source = location) {
     slot,
     expectedTime
   );
+  if (slot) return saving;
+  // 后台写入失败也保留提醒，等本次保存完成后再允许切图。
+  pendingSave = saving.then((result) => {
+    const warning = saveWarning(width);
+    if (window.UI.state.saveWarning !== warning)
+      window.UI.setState({ saveWarning: warning });
+    return result;
+  });
+  return pendingSave;
 }
 
 // 切图、读档和暂停中更改天气时也要同步更新预览。
